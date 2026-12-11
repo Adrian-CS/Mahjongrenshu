@@ -1,13 +1,16 @@
 import { Counts, TILE_KINDS, isTerminalOrHonor } from "./tiles";
 
 /**
- * Shanten calculation for closed hands of 13 or 14 tiles.
+ * Shanten calculation for hands of 13 or 14 tiles, or fewer with called melds
+ * (`called`: melds already complete outside the counts).
  *
  * Shanten is the number of tiles away from tenpai: 0 = tenpai, -1 = complete.
  * The result is the minimum over the three hand shapes: standard (4 melds +
  * pair), chiitoitsu (7 pairs) and kokushi musou (13 orphans).
  */
-export function calculateShanten(counts: Counts): number {
+export function calculateShanten(counts: Counts, called = 0): number {
+  // With called melds only the standard form is possible.
+  if (called > 0) return standardShanten(counts, called);
   return Math.min(standardShanten(counts), chiitoitsuShanten(counts), kokushiShanten(counts));
 }
 
@@ -44,18 +47,20 @@ export function kokushiShanten(counts: Counts): number {
 const bufA = new Int8Array(10);
 const bufB = new Int8Array(10);
 
-export function standardShanten(counts: Counts): number {
+export function standardShanten(counts: Counts, called = 0): number {
   mergeTables(groupTable(counts, 0, 9, true), groupTable(counts, 9, 9, true), bufA);
   mergeTables(bufA, groupTable(counts, 18, 9, true), bufB);
   mergeTables(bufB, groupTable(counts, 27, 7, false), bufA);
   const table = bufA;
 
+  // `called` melds are already complete outside `counts`: the hand needs that many fewer.
+  const needed = MAX_MELDS - called;
   let best = 8;
   for (let p = 0; p <= 1; p++) {
-    for (let m = 0; m <= MAX_MELDS; m++) {
+    for (let m = 0; m <= needed; m++) {
       const t = table[p * TABLE_STRIDE + m];
       if (t < 0) continue;
-      const shanten = 8 - 2 * m - Math.min(t, MAX_MELDS - m) - p;
+      const shanten = 8 - 2 * called - 2 * m - Math.min(t, needed - m) - p;
       if (shanten < best) best = shanten;
     }
   }

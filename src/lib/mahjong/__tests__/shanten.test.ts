@@ -62,3 +62,20 @@ describe("calculateShanten", () => {
     }
   });
 });
+
+describe("shanten with called melds", () => {
+  const sh = (hand: string, called: number) => calculateShanten(toCounts(parseHand(hand)), called);
+  it("needs one meld fewer per call", () => {
+    expect(sh("123m456p789s1z", 1)).toBe(0); // tanki
+    expect(sh("123m456p78s11z", 1)).toBe(0); // ryanmen + pair
+    expect(sh("123m456p78s1z5z", 1)).toBe(1);
+    expect(sh("1122m", 3)).toBe(0); // shanpon
+    expect(sh("1m", 4)).toBe(0); // hadaka tanki
+    expect(sh("11m", 4)).toBe(-1);
+    expect(sh("123m456p789s11z", 1)).toBe(-1);
+  });
+  it("ignores chiitoitsu and kokushi once a meld is called", () => {
+    // Five pairs: 1-shanten as chiitoitsu, but with a call only the standard form counts.
+    expect(calculateShanten(toCounts(parseHand("1133m5577p9s")), 1)).toBe(2);
+  });
+});
