@@ -10,38 +10,65 @@ import { DIFFICULTIES, LESSON_STEPS, Mode, TIME_LIMITS, useGameController } from
 import { TimerBar } from "@/components/TimerBar";
 import { LESSONS } from "@/lib/lessons";
 
+const MODES: { id: Mode; jp: string; label: string }[] = [
+  { id: "normal", jp: "何切る", label: "Problemas" },
+  { id: "review", jp: "復習", label: "Repaso" },
+  { id: "mistakes", jp: "反省", label: "Mis fallos" },
+  { id: "lessons", jp: "講座", label: "Lecciones" },
+  { id: "timed", jp: "早切り", label: "Contrarreloj" },
+  { id: "game", jp: "対局", label: "Partida" },
+  { id: "analyze", jp: "分析", label: "Analizar" },
+];
+
 export default function Home() {
   const game = useGameController();
   const { problem, evaluation, chosen, correct, score } = game;
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center gap-6 px-4 py-8 short:gap-3 short:py-3">
-      <header className="flex w-full flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold short:text-lg">何切る · Nanikiru Trainer</h1>
-          <p className="text-sm text-zinc-500 short:hidden">¿Qué tile descartas? Eficiencia pura (máximo ukeire).</p>
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center gap-5 px-4 py-6 short:gap-3 short:py-3">
+      <header className="flex w-full flex-wrap items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="seal short:hidden">
+            麻雀
+            <br />
+            練習
+          </span>
+          <div className="min-w-0">
+            <h1 className="font-serif text-2xl font-extrabold tracking-wider short:text-lg">何切る練習</h1>
+            <p className="text-sm text-muted short:hidden">
+              Nanikiru · ¿qué tile descartas?<span className="hidden sm:inline"> Eficiencia pura (máximo ukeire).</span>
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <select
-            aria-label="Modo"
-            value={game.mode}
-            onChange={(e) => game.changeMode(e.target.value as Mode)}
-            className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
-          >
-            <option value="normal">Modo normal</option>
-            <option value="review">Repaso por tipo de fallo</option>
-            <option value="mistakes">Repetir mis fallos</option>
-            <option value="lessons">Lecciones</option>
-            <option value="timed">Contrarreloj</option>
-            <option value="game">Partida contra 3 rivales</option>
-            <option value="analyze">Analizar mi mano</option>
-          </select>
+        {game.mode !== "game" && game.mode !== "analyze" && (
+          <div className="ml-auto flex gap-2 text-sm" title="Aciertos / intentos · racha">
+            <span className="chip">
+              ✓ <b className="text-accent">{score.correct}</b>/{score.total}
+            </span>
+            <span className="chip">
+              🔥 racha <b className="text-accent">{score.streak}</b>
+            </span>
+          </div>
+        )}
+      </header>
+
+      <nav className="tabs w-full" role="tablist" aria-label="Modo">
+        {MODES.map((m) => (
+          <button key={m.id} type="button" role="tab" aria-selected={game.mode === m.id} className="tab" onClick={() => game.changeMode(m.id)}>
+            <span className="jp">{m.jp}</span>
+            {m.label}
+          </button>
+        ))}
+      </nav>
+
+      {game.mode !== "analyze" && (
+        <div className="flex w-full flex-wrap items-center gap-2 text-sm">
           {game.mode === "lessons" ? (
             <select
               aria-label="Lección"
               value={game.lessonIndex}
               onChange={(e) => game.selectLesson(Number(e.target.value))}
-              className="max-w-56 rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+              className="select max-w-full"
             >
               {LESSONS.map((l, i) => (
                 <option key={l.id} value={i}>
@@ -53,48 +80,46 @@ export default function Home() {
                 </option>
               ))}
             </select>
-          ) : game.mode === "analyze" || game.mode === "mistakes" ? null : (
-            <select
-              aria-label="Dificultad"
-              value={game.difficulty.id}
-              onChange={(e) => game.changeDifficulty(e.target.value)}
-              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
-            >
+          ) : game.mode === "mistakes" ? null : (
+            <div className="seg" role="group" aria-label="Dificultad">
               {DIFFICULTIES.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {game.mode === "game" ? `${d.label.split(" ")[0]} (reparto ${START_SHANTEN[d.id].join("–")} shanten)` : d.label}
-                </option>
+                <button
+                  key={d.id}
+                  type="button"
+                  aria-pressed={game.difficulty.id === d.id}
+                  onClick={() => game.changeDifficulty(d.id)}
+                  title={game.mode === "game" ? `Reparto ${START_SHANTEN[d.id].join("–")} shanten` : d.label}
+                >
+                  {d.label.split(" ")[0]}
+                </button>
               ))}
-            </select>
+            </div>
           )}
           {game.mode === "timed" && (
-            <select
-              aria-label="Tiempo por mano"
-              value={game.timeLimit}
-              onChange={(e) => game.changeTimeLimit(Number(e.target.value))}
-              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
-            >
+            <div className="seg" role="group" aria-label="Tiempo por mano">
               {TIME_LIMITS.map((s) => (
-                <option key={s} value={s}>
-                  {s} s por mano
-                </option>
+                <button key={s} type="button" aria-pressed={game.timeLimit === s} onClick={() => game.changeTimeLimit(s)}>
+                  ⏱ {s} s
+                </button>
               ))}
-            </select>
+            </div>
           )}
-          {game.mode !== "game" && (
-            <span className="tabular-nums" title="Aciertos / intentos · racha">
-              {score.correct}/{score.total} · racha {score.streak}
-            </span>
-          )}
+          <span className="text-xs text-muted">
+            {game.mode === "game"
+              ? `Reparto ${START_SHANTEN[game.difficulty.id].join("–")} shanten · no cuenta para estadísticas`
+              : game.mode === "lessons" || game.mode === "mistakes"
+                ? null
+                : DIFFICULTIES.find((d) => d.id === game.difficulty.id)?.label.replace(/^\S+ /, "")}
+          </span>
         </div>
-      </header>
+      )}
 
       {game.mode === "analyze" ? (
         <AnalyzeView />
       ) : game.mode === "game" ? (
         <GameView difficultyId={game.difficulty.id} />
       ) : game.mode === "mistakes" && !problem && !game.generating ? (
-        <div className="w-full rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
+        <div className="card w-full p-6 text-center">
           {game.mistakesError ? (
             <p>
               No se pudieron cargar tus fallos: {game.mistakesError}. Este modo necesita conexión con el servidor.
@@ -107,22 +132,24 @@ export default function Home() {
         </div>
       ) : problem && evaluation ? (
         <>
-          <div className="w-full rounded-xl bg-emerald-800 px-2 py-4 shadow-inner sm:px-4 short:py-2">
-            <p className="mb-1 text-center text-sm text-emerald-100">
+          <div className="table-rim w-full">
+          <div className="felt px-2 py-4 sm:px-4 short:py-2">
+            <p className="mb-1 font-serif text-center text-lg tracking-wider short:hidden">何を切る？</p>
+            <p className="mb-1 text-center text-sm text-felt-muted">
               {game.lesson && (
-                <span className="mr-2 rounded bg-amber-300 px-1.5 py-0.5 font-semibold text-amber-950">
+                <span className="mr-2 tag bg-gold text-white">
                   Lección {game.lessonIndex + 1}/{LESSONS.length}: {game.lesson.title} · problema {game.lessonStep + 1}/
                   {LESSON_STEPS}
                 </span>
               )}
               {game.currentMistake && (
-                <span className="mr-2 rounded bg-amber-300 px-1.5 py-0.5 font-semibold text-amber-950">
+                <span className="mr-2 tag bg-gold text-white">
                   Fallo repetido · fallada {game.currentMistake.misses} {game.currentMistake.misses === 1 ? "vez" : "veces"} · quedan{" "}
                   {game.mistakes?.length ?? 0}
                 </span>
               )}
               {game.reviewCategory && (
-                <span className="mr-2 rounded bg-amber-300 px-1.5 py-0.5 font-semibold text-amber-950">
+                <span className="mr-2 tag bg-gold text-white">
                   Repaso: {SHAPE_LABELS[game.reviewCategory]}
                 </span>
               )}
@@ -143,6 +170,7 @@ export default function Home() {
               bestDiscards={evaluation.bestDiscards}
               onDiscard={game.discard}
             />
+          </div>
           </div>
 
           {(chosen && correct !== null) || game.timedOut ? (
@@ -166,20 +194,20 @@ export default function Home() {
             />
           ) : (
             <>
-              <p className="text-zinc-500">Pulsa el tile que quieres descartar.</p>
-              <p className="rounded-lg bg-zinc-100 px-3 py-2 text-center text-sm text-zinc-600 sm:hidden landscape:hidden dark:bg-zinc-900 dark:text-zinc-400">
+              <p className="text-muted">Pulsa el tile que quieres descartar.</p>
+              <p className="rounded-full bg-surface-2 px-4 py-2 text-center text-sm text-muted sm:hidden landscape:hidden">
                 📱↻ Gira el móvil para ver los tiles más grandes.
               </p>
             </>
           )}
         </>
       ) : (
-        <p className="text-zinc-500">Generando mano…</p>
+        <p className="text-muted">Generando mano…</p>
       )}
 
       <StatsPanel stats={game.stats} synced={game.statsSynced} error={game.statsError} />
 
-      <footer className="mt-auto pt-8 text-xs text-zinc-500 short:pt-2">
+      <footer className="mt-auto pt-8 text-xs text-muted short:pt-2">
         Tiles: FluffyStuff/riichi-mahjong-tiles (CC0). Ukeire contado sobre las copias no visibles en tu mano.
       </footer>
     </main>

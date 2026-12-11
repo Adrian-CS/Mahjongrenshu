@@ -14,10 +14,11 @@ function TileList({ tiles }: { tiles: Tile[] }) {
 
 /** Every possible discard with its result, ukeire and accepted tiles, best first. */
 export function UkeireTable({ evaluation, chosen }: { evaluation: HandEvaluation; chosen: Tile | null }) {
+  const max = Math.max(1, ...evaluation.options.map((o) => o.ukeire.total));
   return (
-  <div className="overflow-x-auto">
+  <div className="card overflow-x-auto p-3 sm:p-4">
     <table className="w-full text-left text-sm">
-      <thead className="text-zinc-500">
+      <thead className="text-xs text-muted">
         <tr>
           <th className="py-1 pr-3 font-medium">Descarte</th>
           <th className="py-1 pr-3 font-medium">Resultado</th>
@@ -32,18 +33,23 @@ export function UkeireTable({ evaluation, chosen }: { evaluation: HandEvaluation
           return (
             <tr
               key={o.discard}
-              className={`border-t border-zinc-200 dark:border-zinc-800 ${isBest ? "bg-emerald-50 dark:bg-emerald-950/40" : ""} ${
-                isChosen && !isBest ? "bg-red-50 dark:bg-red-950/40" : ""
-              }`}
+              className={`border-t border-dashed border-line ${isChosen ? "shadow-[inset_3px_0_0_var(--accent)]" : ""}`}
             >
-              <td className="py-1 pr-3">
-                <TileList tiles={[o.discard]} />
+              <td className="py-1.5 pr-3 pl-2">
+                <span className="flex items-center gap-1.5">
+                  <TileList tiles={[o.discard]} />
+                  {isChosen && <span className={`tag ${isBest ? "bg-ok-bg text-ok" : "bg-ng-bg text-ng"}`}>tú</span>}
+                  {isBest && !isChosen && <span className="tag bg-gold/20 text-gold">mejor</span>}
+                </span>
               </td>
               <td className="py-1 pr-3 whitespace-nowrap">{shantenLabel(o.shanten)}</td>
               <td className="py-1 pr-3 font-semibold tabular-nums">
-                {o.ukeire.total} <span className="font-normal text-zinc-500">({o.ukeire.tiles.length} tipos)</span>
+                {o.ukeire.total} <span className="font-normal text-muted">({o.ukeire.tiles.length} tipos)</span>
+                <span className="mt-0.5 block h-1.5 w-20 overflow-hidden rounded-full bg-surface-2">
+                  <span className="block h-full rounded-full bg-jade" style={{ width: `${(100 * o.ukeire.total) / max}%` }} />
+                </span>
                 {o.improvement && (
-                  <span className="block text-xs font-normal text-zinc-500" title="Tiles que mejoran la forma sin avanzar la mano">
+                  <span className="block text-xs font-normal text-muted" title="Tiles que mejoran la forma sin avanzar la mano">
                     +{o.improvement.total} de mejora
                   </span>
                 )}

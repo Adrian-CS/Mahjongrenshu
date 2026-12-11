@@ -5,20 +5,25 @@ export function tileLabel(tile: Tile): string {
 }
 
 const SIZES = {
+  /** Rivers on the game table: small on phones. */
+  xs: "w-[1.15rem] sm:w-6",
   sm: "w-6",
   md: "w-10 sm:w-12",
   // Shares the row width with its siblings; used for the 14-tile hand.
   fluid: "min-w-0 flex-1 max-w-14",
 } as const;
 
-export type TileState = "idle" | "chosen" | "best" | "chosen-best" | "dimmed";
+const DEPTH: Record<keyof typeof SIZES, string> = { xs: "tile-flat", sm: "tile-flat", md: "", fluid: "tile-lg" };
+
+export type TileState = "idle" | "chosen" | "best" | "chosen-best" | "dimmed" | "miss";
 
 const STATE_CLASSES: Record<TileState, string> = {
   idle: "",
-  chosen: "ring-4 ring-red-500 -translate-y-2",
-  best: "ring-4 ring-emerald-500",
-  "chosen-best": "ring-4 ring-emerald-500 -translate-y-2",
-  dimmed: "opacity-60",
+  chosen: "is-chosen -translate-y-2",
+  best: "is-best -translate-y-1",
+  "chosen-best": "is-chosen is-best hop",
+  dimmed: "is-dim",
+  miss: "is-miss",
 };
 
 interface TileDisplayProps {
@@ -30,7 +35,7 @@ interface TileDisplayProps {
 }
 
 /**
- * Renders a single tile: the blank tile front with the face drawn on top.
+ * Renders a single tile: an ivory face (CSS .tile, with its edge and back) and the face drawn on top.
  * Art: FluffyStuff/riichi-mahjong-tiles (CC0), see public/tiles/LICENSE.md.
  */
 export function TileDisplay({ tile, size = "md", state = "idle", onClick, disabled }: TileDisplayProps) {
@@ -38,8 +43,6 @@ export function TileDisplay({ tile, size = "md", state = "idle", onClick, disabl
   const body = (
     <span className="relative block aspect-[3/4] w-full">
       {/* eslint-disable-next-line @next/next/no-img-element -- static SVGs, no optimisation needed */}
-      <img src="/tiles/front.svg" alt="" className="absolute inset-0 h-full w-full" draggable={false} />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={`/tiles/${code}.svg`}
         alt={tileLabel(tile)}
@@ -51,7 +54,7 @@ export function TileDisplay({ tile, size = "md", state = "idle", onClick, disabl
     </span>
   );
 
-  const className = `${SIZES[size]} shrink-0 rounded-[12%] transition ${STATE_CLASSES[state]}`;
+  const className = `tile ${DEPTH[size]} ${SIZES[size]} shrink-0 transition ${STATE_CLASSES[state]}`;
   if (!onClick) {
     return (
       <span className={`inline-block ${className}`} title={tileLabel(tile)}>

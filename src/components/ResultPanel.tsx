@@ -1,6 +1,7 @@
-import { DiscardOption, Explanation, HandEvaluation, Shape, Tile } from "@/lib/mahjong";
+import { DiscardOption, Explanation, HandEvaluation, Shape, Tile, tileName } from "@/lib/mahjong";
 import type { Lesson } from "@/lib/lessons";
 import { ExplanationPanel } from "./ExplanationPanel";
+import { Mascot, Stamp } from "./Mascot";
 import { shantenLabel } from "./labels";
 import { UkeireTable } from "./UkeireTable";
 import { SHAPE_LABELS } from "./shapeLabels";
@@ -33,40 +34,52 @@ function TileList({ tiles }: { tiles: Tile[] }) {
   );
 }
 
+/** What the mascot says about the answer. */
+function mascotLine(evaluation: HandEvaluation, chosen: DiscardOption | null, correct: boolean): string {
+  const best = evaluation.options[0];
+  const bestNames = evaluation.bestDiscards.map(tileName).join(" o ");
+  if (!chosen) return `¡Uy, se acabó el tiempo! Lo mejor era cortar ${bestNames}: ${best.ukeire.total} tiles útiles.`;
+  if (correct) {
+    const others = evaluation.bestDiscards.filter((t) => t !== chosen.discard);
+    return others.length
+      ? `¡Bien visto! ${tileName(chosen.discard)} deja ${best.ukeire.total} tiles útiles; ${others.map(tileName).join(" o ")} daba lo mismo ✨`
+      : `¡Bien visto! Con ${tileName(chosen.discard)} te quedan ${best.ukeire.total} tiles útiles ✨`;
+  }
+  if (chosen.shanten > best.shanten) return `Ay… cortar ${tileName(chosen.discard)} te hace retroceder. Con ${bestNames} sigues avanzando.`;
+  return `Casi. Con ${bestNames} entran ${best.ukeire.total - chosen.ukeire.total} tiles más (${best.ukeire.total} frente a ${chosen.ukeire.total}).`;
+}
+
 export function ResultPanel({ evaluation, chosen, correct, category, explanation, lesson, lessonStep, nextLabel, generating, onNext }: ResultPanelProps) {
   const best = evaluation.options[0];
   return (
     <section className="w-full space-y-4">
-      <div
-        className={`flex flex-wrap items-center justify-between gap-3 rounded-lg p-4 short:py-2 ${
-          correct ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100" : "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-100"
-        }`}
-      >
-        <div>
-          <p className="text-lg font-semibold short:text-base">{!chosen ? "¡Se acabó el tiempo!" : correct ? "¡Correcto!" : "Incorrecto"}</p>
-          {chosen && (
-            <p className="mt-1 flex flex-wrap items-center gap-2">
-              Tu descarte: <TileList tiles={[chosen.discard]} /> → {shantenLabel(chosen.shanten)}, ukeire{" "}
-              <strong>{chosen.ukeire.total}</strong>
+      <div className="card space-y-3 p-4 short:py-2">
+        <div className="flex flex-wrap items-center gap-4">
+          <Stamp tone={!chosen ? "warn" : correct ? "ok" : "ng"}>{!chosen ? "時" : correct ? "正" : "誤"}</Stamp>
+          <div className="min-w-0 flex-1">
+            <p className="font-serif text-xl font-bold tracking-wide short:text-base">
+              {!chosen ? "¡Se acabó el tiempo!" : correct ? "¡Correcto!" : "Incorrecto"}
+              {correct && chosen && <span className="cheer ml-2">🎉</span>}
             </p>
-          )}
-          {!correct && (
-            <p className="mt-1 flex flex-wrap items-center gap-2">
-              Óptimo: <TileList tiles={evaluation.bestDiscards} /> → {shantenLabel(best.shanten)}, ukeire{" "}
-              <strong>{best.ukeire.total}</strong>
-            </p>
-          )}
-          {category && !lesson && <p className="mt-1 text-sm opacity-80">Tipo de problema: {SHAPE_LABELS[category]}</p>}
+            {chosen && (
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
+                Tu descarte: <TileList tiles={[chosen.discard]} /> → {shantenLabel(chosen.shanten)}, ukeire{" "}
+                <strong className="text-ink">{chosen.ukeire.total}</strong>
+              </p>
+            )}
+            {!correct && (
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
+                Óptimo: <TileList tiles={evaluation.bestDiscards} /> → {shantenLabel(best.shanten)}, ukeire{" "}
+                <strong className="text-ink">{best.ukeire.total}</strong>
+              </p>
+            )}
+            {category && !lesson && <p className="mt-1 text-sm text-muted">Tipo de problema: {SHAPE_LABELS[category]}</p>}
+          </div>
+          <button type="button" onClick={onNext} disabled={generating} autoFocus className="btn btn-primary w-full sm:w-auto">
+            {generating ? "Generando…" : nextLabel}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onNext}
-          disabled={generating}
-          autoFocus
-          className="rounded-lg bg-zinc-900 px-5 py-2 font-semibold text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-        >
-          {generating ? "Generando…" : nextLabel}
-        </button>
+        <Mascot>{mascotLine(evaluation, chosen, correct)}</Mascot>
       </div>
 
       {explanation && <ExplanationPanel explanation={explanation} lesson={lesson} lessonStep={lessonStep} />}

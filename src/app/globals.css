@@ -3,32 +3,465 @@
 /* Phone held sideways: little vertical room, so layouts get compacted. */
 @custom-variant short (@media (orientation: landscape) and (max-height: 500px));
 
+/*
+ * "Jansou" theme: washi paper around a felt table in a wooden frame, mincho
+ * titles and a vermilion seal, with a few soft touches (rounded type, pill
+ * buttons, a tile mascot). Every colour is a token, in light and dark.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --bg: #f3ecdf;
+  --surface: #fffaf0;
+  --surface-2: #efe5d3;
+  --ink: #1f2420;
+  --muted: #6f6a5e;
+  --line: #ded2bb;
+  --accent: #c23b2c;
+  --accent-ink: #ffffff;
+  --gold: #b8913f;
+  --jade: #2f7a5a;
+  --sky: #2a5ea4;
+  --ok: #2f7a50;
+  --ok-bg: #e3f0e4;
+  --ng: #b3261e;
+  --ng-bg: #f9e4df;
+  --warn: #8a5a00;
+  --warn-bg: #fbf0d4;
+  --felt: #1f5c45;
+  --felt-2: #16473a;
+  --felt-ink: #e7f2ea;
+  --felt-muted: #a9c9b8;
+  --rim-1: #7a4b2a;
+  --rim-2: #5a3319;
+  --tile-edge: #d8cfb9;
+  --tile-back: #e8a33a;
+  --shadow: 0 1px 0 rgb(255 255 255 / 70%) inset, 0 1px 2px rgb(60 40 20 / 6%), 0 10px 24px -10px rgb(60 40 20 / 22%);
+  --shu: linear-gradient(160deg, #d6503f, #b3301f);
+  --shu-edge: #8a2418;
+  --paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .35 0 0 0 0 .2 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  --felt-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #121512;
+    --surface: #1c201c;
+    --surface-2: #252a25;
+    --ink: #ece6d8;
+    --muted: #a39d8d;
+    --line: #333a33;
+    --accent: #ff6a55;
+    --accent-ink: #1c0702;
+    --gold: #d9b46a;
+    --jade: #5fb48d;
+    --sky: #8fb0e0;
+    --ok: #6fd39c;
+    --ok-bg: #163223;
+    --ng: #ff8a80;
+    --ng-bg: #391a18;
+    --warn: #ffcf6e;
+    --warn-bg: #3a2c10;
+    --felt: #163f31;
+    --felt-2: #0e2c22;
+    --felt-ink: #dcebe1;
+    --felt-muted: #8fb3a1;
+    --rim-1: #4a2e1b;
+    --rim-2: #2e1b0f;
+    --shadow: 0 1px 0 rgb(255 255 255 / 4%) inset, 0 10px 24px -10px rgb(0 0 0 / 70%);
+    color-scheme: dark;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-gold: var(--gold);
+  --color-jade: var(--jade);
+  --color-sky: var(--sky);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-ng: var(--ng);
+  --color-ng-bg: var(--ng-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-felt-ink: var(--felt-ink);
+  --color-felt-muted: var(--felt-muted);
+  --font-sans: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --font-serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "BIZ UDPMincho", serif;
+  --shadow-card: var(--shadow);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  background:
+    var(--paper),
+    radial-gradient(38rem 22rem at 110% -8%, color-mix(in srgb, var(--jade) 12%, transparent), transparent 70%),
+    radial-gradient(34rem 20rem at -15% 105%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Installed PWA runs edge-to-edge (viewport-fit=cover): keep content clear of notches. */
 body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* ---- Surfaces ---- */
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 1.1rem;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  /* The table: a wooden frame around green felt. */
+  .table-rim {
+    border-radius: 1.4rem;
+    padding: 0.45rem;
+    background: linear-gradient(180deg, var(--rim-1), var(--rim-2));
+    box-shadow: 0 18px 40px -18px rgb(0 0 0 / 55%);
+  }
+  .felt {
+    border-radius: 1rem;
+    color: var(--felt-ink);
+    background: var(--felt-noise), radial-gradient(120% 90% at 50% 35%, var(--felt), var(--felt-2));
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%), inset 0 10px 30px rgb(0 0 0 / 35%);
+  }
+  .felt-chip {
+    border-radius: 0.6rem;
+    background: rgb(0 0 0 / 22%);
+    padding: 0.15rem 0.5rem;
+  }
+  /* The automatic table's centre panel: round, wind, wall, dora. */
+  .table-center {
+    border-radius: 1rem;
+    background: linear-gradient(160deg, #20262a, #0f1316);
+    color: #d6e2dc;
+    box-shadow: inset 0 0 0 2px rgb(255 255 255 / 8%), 0 8px 18px rgb(0 0 0 / 40%);
+  }
+
+  /* ---- Buttons ---- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.5rem 1.15rem;
+    font-weight: 700;
+    transition:
+      transform 80ms ease,
+      filter 150ms ease;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(2px);
+  }
+  .btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .btn:disabled {
+    opacity: 0.6;
+  }
+  .btn-primary {
+    background: var(--shu);
+    color: #fff;
+    box-shadow: 0 3px 0 var(--shu-edge);
+  }
+  .btn-ghost {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .btn-sm {
+    padding: 0.3rem 0.85rem;
+    font-size: 0.875rem;
+  }
+  /* Big call buttons on the felt: kanji on top, Spanish below. */
+  .btn-call {
+    flex-direction: column;
+    gap: 0;
+    min-width: 4.5rem;
+    padding: 0.4rem 1rem;
+    color: #fff;
+    box-shadow: 0 3px 0 rgb(0 0 0 / 35%);
+    line-height: 1.15;
+  }
+  .btn-call .kanji {
+    font-family: var(--font-serif);
+    font-size: 1.1rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+  .btn-call .es {
+    font-size: 0.68rem;
+    font-weight: 600;
+    opacity: 0.88;
+  }
+  .btn-riichi {
+    background: linear-gradient(160deg, #3d7fd0, #2a5ea4);
+  }
+  .btn-pon {
+    background: var(--shu);
+  }
+  .btn-kan {
+    background: linear-gradient(160deg, #8a5cc7, #6a3fa3);
+  }
+  .btn-pass {
+    background: rgb(255 255 255 / 14%);
+  }
+  .btn-call.on {
+    outline: 3px solid #fff;
+    outline-offset: 1px;
+  }
+
+  /* ---- Mode tabs and segmented selectors ---- */
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-2);
+    padding: 0.25rem;
+    scrollbar-width: none;
+  }
+  .tab {
+    flex: 1 0 auto;
+    border-radius: 999px;
+    padding: 0.3rem 0.85rem;
+    text-align: center;
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .tab .jp {
+    display: block;
+    font-family: var(--font-serif);
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .tab[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: var(--shadow);
+  }
+  .tab[aria-selected="true"] .jp {
+    color: var(--accent);
+  }
+  .seg {
+    display: inline-flex;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 0.85rem;
+  }
+  .seg button {
+    padding: 0.25rem 0.8rem;
+    color: var(--muted);
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 700;
+  }
+  .select {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    padding: 0.25rem 0.8rem;
+    font-size: 0.85rem;
+  }
+  .chip {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    padding: 0.2rem 0.75rem;
+    box-shadow: var(--shadow);
+    font-variant-numeric: tabular-nums;
+  }
+  .tag {
+    border-radius: 999px;
+    padding: 0.05rem 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  /* ---- Seal, stamps, mascot ---- */
+  .seal {
+    display: grid;
+    place-items: center;
+    width: 2.9rem;
+    height: 2.9rem;
+    flex: none;
+    border-radius: 0.65rem;
+    background: var(--shu);
+    color: #fff;
+    font-family: var(--font-serif);
+    font-size: 0.9rem;
+    font-weight: 800;
+    line-height: 1.05;
+    text-align: center;
+    box-shadow:
+      0 2px 0 rgb(0 0 0 / 15%),
+      inset 0 0 0 2px rgb(255 255 255 / 18%);
+    transform: rotate(-4deg);
+  }
+  .stamp {
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    flex: none;
+    border: 3px solid currentColor;
+    border-radius: 50%;
+    font-family: var(--font-serif);
+    font-size: 1.6rem;
+    font-weight: 800;
+    transform: rotate(-10deg);
+    animation: stamp-pop 450ms cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+  .mascot {
+    width: 3rem;
+    flex: none;
+    animation: mascot-bob 3s ease-in-out infinite;
+  }
+  .bubble {
+    border: 1px solid var(--line);
+    border-radius: 1.1rem 1.1rem 1.1rem 0.25rem;
+    background: var(--surface);
+    padding: 0.5rem 0.8rem;
+    box-shadow: var(--shadow);
+    font-size: 0.9rem;
+  }
+  .cheer {
+    display: inline-block;
+    animation: cheer-pop 420ms cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+
+  /* ---- Tiles: ivory face with an edge and the coloured back below ---- */
+  .tile {
+    border-radius: 14%;
+    background: #fbf7ec;
+    box-shadow:
+      0 -1px 0 #fff inset,
+      0 2px 0 var(--tile-edge),
+      0 4px 0 var(--tile-back),
+      0 6px 7px -2px rgb(0 0 0 / 40%);
+  }
+  .tile-lg {
+    box-shadow:
+      0 -1px 0 #fff inset,
+      0 3px 0 var(--tile-edge),
+      0 7px 0 var(--tile-back),
+      0 10px 10px -2px rgb(0 0 0 / 45%);
+  }
+  .tile-flat {
+    box-shadow:
+      0 1px 0 var(--tile-edge),
+      0 2px 0 var(--tile-back),
+      0 3px 4px -2px rgb(0 0 0 / 40%);
+  }
+  .tile-down {
+    border-radius: 14%;
+    background: linear-gradient(160deg, #f0b24d, #d98d22);
+    box-shadow: 0 2px 0 #b06f12;
+  }
+  .tile.is-best {
+    box-shadow:
+      0 0 0 3px var(--gold),
+      0 3px 0 var(--tile-edge),
+      0 7px 0 var(--tile-back),
+      0 0 20px 3px color-mix(in srgb, var(--gold) 60%, transparent);
+  }
+  .tile.is-chosen {
+    box-shadow:
+      0 0 0 3px var(--accent),
+      0 3px 0 var(--tile-edge),
+      0 7px 0 var(--tile-back),
+      0 12px 14px -2px rgb(0 0 0 / 50%);
+  }
+  .tile.is-chosen.is-best {
+    box-shadow:
+      0 0 0 3px var(--gold),
+      0 3px 0 var(--tile-edge),
+      0 7px 0 var(--tile-back),
+      0 0 20px 3px color-mix(in srgb, var(--gold) 60%, transparent);
+  }
+  .tile.is-dim {
+    filter: saturate(0.6) brightness(0.8);
+  }
+  .tile.is-miss {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 1px 0 var(--tile-edge),
+      0 2px 0 var(--tile-back);
+  }
+  .hop {
+    animation: tile-hop 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes stamp-pop {
+  0% {
+    transform: rotate(-10deg) scale(0.4);
+    opacity: 0;
+  }
+  100% {
+    transform: rotate(-10deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes cheer-pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes mascot-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes tile-hop {
+  0%,
+  100% {
+    transform: translateY(-0.5rem);
+  }
+  50% {
+    transform: translateY(-1rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
