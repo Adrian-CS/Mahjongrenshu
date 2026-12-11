@@ -111,15 +111,19 @@ Build command `npm run build`, output directory `out` (o
 - **Repetir mis fallos:** las manos exactas que has fallado (de cualquier modo)
   vuelven hasta que las aciertas; entonces se marcan `mastered` en D1. Necesita
   conexión.
-- **Partida (hasta tsumo):** una mano completa como en una partida real pero
-  con el muro fijado de antemano. Te reparten 13, robas uno por turno y
-  descartas, con la corrección y la explicación de cada turno, hasta hacer
-  tsumo o agotar los 18 robos. Solo se aceptan muros que jugando el descarte
-  óptimo en cada turno acaban en tsumo (`generateGame` en
-  `src/lib/mahjong/game.ts`), así que toda partida se puede ganar; al final
-  ves tus descartes junto a la ruta óptima del mismo muro. La dificultad elige
-  el shanten de la mano repartida. Sin rivales, llamadas ni ron, y no cuenta
-  para marcador ni estadísticas. Se guarda en el dispositivo.
+- **Partida contra 3 rivales:** una mano completa como en una partida real
+  pero con el muro fijado de antemano. Tú y tres bots (que juegan eficiencia
+  pura) robáis y descartáis por turnos durante 17 rondas; tras cada descarte
+  tuyo ves la corrección y la explicación. Acaba con tu tsumo o ron, con un
+  rival ganando (por tsumo, por ron entre ellos o porque le das ron con tu
+  descarte) o con el muro agotado. El **ukeire descuenta siempre todos los
+  tiles a la vista**: tu mano, los cuatro ríos y el indicador de dora
+  (`evaluateHand(hand, { seen })`). Los bots no reaccionan a ti, así que su
+  partida se precalcula, y solo se aceptan muros en los que tu ruta de
+  eficiencia gana antes que ningún rival (`generateGame` en
+  `src/lib/mahjong/game.ts`). Sin llamadas, riichi ni yaku: cualquier mano
+  completa gana; el ron se declara solo salvo en furiten. La dificultad elige
+  el shanten de tu mano repartida. No cuenta para marcador ni estadísticas.
 - **Analizar mi mano:** monta una mano de una partida real (paleta de tiles o
   notación pegada) y ve el mejor descarte, la tabla y la explicación de
   cualquier corte.

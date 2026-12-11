@@ -147,20 +147,30 @@ export function isSameValue(a: DiscardOption, b: DiscardOption): boolean {
 
 /**
  * HandEvaluator: given a 14-tile closed hand, evaluates every possible discard
- * by resulting shanten and ukeire (pure tile efficiency).
+ * by resulting shanten and ukeire (pure tile efficiency). `seen` counts tiles
+ * visible outside the hand (discards, dora indicators), which ukeire excludes.
  */
-export function evaluateHand(hand: Tile[], { tiebreak = true }: { tiebreak?: boolean } = {}): HandEvaluation {
+export function evaluateHand(
+  hand: Tile[],
+  { tiebreak = true, seen }: { tiebreak?: boolean; seen?: Counts } = {},
+): HandEvaluation {
   const counts = toCounts(hand);
   if (countTiles(counts) !== 14) {
     throw new Error(`evaluateHand expects 14 tiles, got ${countTiles(counts)}`);
   }
+  // Tiles the player can see: their own hand plus, in a game, discards and dora indicators.
+  const visibleCounts = () => {
+    const v = toCounts(hand);
+    if (seen) for (let t = 0; t < TILE_KINDS; t++) v[t] = Math.min(COPIES_PER_TILE, v[t] + seen[t]);
+    return v;
+  };
 
   const options: DiscardOption[] = [];
   for (let tile = 0; tile < TILE_KINDS; tile++) {
     if (counts[tile] === 0) continue;
     counts[tile]--;
     const shanten = calculateShanten(counts);
-    const ukeire = calculateUkeire(counts, toCounts(hand));
+    const ukeire = calculateUkeire(counts, visibleCounts());
     counts[tile]++;
     options.push({ discard: tile, shanten, ukeire });
   }
@@ -169,7 +179,7 @@ export function evaluateHand(hand: Tile[], { tiebreak = true }: { tiebreak?: boo
   // Break ties at the top by improvement tiles (expensive, so only there).
   const top = options.filter((o) => o.shanten === options[0].shanten && o.ukeire.total === options[0].ukeire.total);
   if (tiebreak && top.length > 1 && options[0].shanten >= 0) {
-    const visible = toCounts(hand);
+    const visible = visibleCounts();
     for (const o of top) {
       counts[o.discard]--;
       o.improvement = calculateImprovement(counts, visible, o.shanten, o.ukeire);
