@@ -18,6 +18,8 @@ interface HandRowProps {
   separateDraw?: boolean;
   /** Tiles that may not be discarded now (kuikae): shown greyed out, not clickable. */
   disabledTiles?: Tile[];
+  /** Tiles to highlight before choosing (the "show the best discard" aid). */
+  suggested?: Tile[];
 }
 
 /** The player's 13 sorted tiles plus the drawn tile, set slightly apart. */
@@ -32,10 +34,11 @@ export function HandRow({
   busy = false,
   separateDraw = true,
   disabledTiles = [],
+  suggested = [],
 }: HandRowProps) {
   const answered = chosenIndex !== null || revealed;
   const stateFor = (tile: Tile, index: number): TileState => {
-    if (!answered) return disabledTiles.includes(tile) ? "dimmed" : "idle";
+    if (!answered) return disabledTiles.includes(tile) ? "dimmed" : suggested.includes(tile) ? "best" : "idle";
     const isBest = bestDiscards.includes(tile);
     if (index === chosenIndex) return isBest ? "chosen-best" : "chosen";
     return isBest ? "best" : "dimmed";

@@ -124,17 +124,31 @@ export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "xs" | "
   );
 }
 
-function River({ river, misses }: { river: TableView["seats"][number]["river"]; misses?: boolean[] }) {
+/** Board units: the board is 18 river-tile widths across (--tw). */
+const u = (n: number) => `calc(var(--tw) * ${n})`;
+
+/** A river in rows of six, read by its owner; the third row runs on, as on a real table. */
+function BoardRiver({ river, misses }: { river: TableView["seats"][number]["river"]; misses?: boolean[] }) {
+  const rows = [river.slice(0, 6), river.slice(6, 12), river.slice(12)];
   return (
-    <div className="mx-auto flex min-h-6 max-w-[7.6rem] flex-wrap content-start items-end justify-start gap-0.5 sm:max-w-[10rem] short:mx-0 short:w-[calc(6*4.6dvh+0.75rem)] short:max-w-none short:shrink-0">
-      {river.map((r, i) => (
-        <span
-          key={i}
-          className={`${r.riichi ? "mx-1 rotate-90" : ""} ${r.called ? "opacity-40" : ""}`}
-          title={`${tileName(r.tile)}${r.riichi ? " · riichi" : ""}${r.called ? " · cantado" : ""}`}
-        >
-          <TileDisplay tile={r.tile} size="xs" state={misses?.[i] === false ? "miss" : "idle"} />
-        </span>
+    <div className="absolute flex flex-col" style={{ left: u(6), top: u(12.45) }}>
+      {rows.map((row, r) => (
+        <div key={r} className="flex items-center" style={{ height: u(4 / 3) }}>
+          {row.map((d, k) => {
+            const i = r * 6 + k;
+            const title = `${tileName(d.tile)}${d.riichi ? " · riichi" : ""}${d.called ? " · cantado" : ""}`;
+            const tile = <TileDisplay tile={d.tile} size="board" state={misses?.[i] === false ? "miss" : "idle"} />;
+            return d.riichi ? (
+              <span key={k} title={title} className={`flex items-center justify-center ${d.called ? "opacity-40" : ""}`} style={{ width: u(4 / 3), height: u(1) }}>
+                <span className="block rotate-90">{tile}</span>
+              </span>
+            ) : (
+              <span key={k} title={title} className={`block ${d.called ? "opacity-40" : ""}`}>
+                {tile}
+              </span>
+            );
+          })}
+        </div>
       ))}
     </div>
   );
@@ -145,68 +159,103 @@ function riverMisses(table: TableView, results: boolean[]): boolean[] {
   return table.seats[0].river.map((_, i) => results[i] ?? true);
 }
 
-const SEAT_JP = ["自家", "下家", "対面", "上家"];
 const WIND_JP = ["東", "南", "西", "北"];
 
-function Seat({ table, seat, results, payments }: { table: TableView; seat: number; results: boolean[]; payments?: number[] }) {
+/**
+ * Everything that belongs to one seat, drawn as if that seat sat at the bottom
+ * and then turned to face its owner: the score plate on the centre panel, the
+ * riichi stick, the river and (for rivals) the face-down hand and melds.
+ */
+function SeatLayer({ table, seat, results, payments }: { table: TableView; seat: number; results: boolean[]; payments?: number[] }) {
   const s = table.seats[seat];
   const pay = payments?.[seat] ?? 0;
+  const wind = (seat - table.dealer + 4) % 4;
+  const concealed = Math.max(0, 13 - 3 * s.melds.length);
   return (
-    <div className="min-w-0 space-y-1 text-center short:flex short:items-start short:justify-center short:gap-2 short:space-y-0 short:text-left">
-      <div className="short:w-24 short:shrink-0">
-      <p className="leading-tight short:text-[0.65rem]">
-        <b className="font-serif text-sm text-white short:text-[0.7rem]">
-          {SEAT_JP[seat]} · {SEAT_NAMES[seat]}
-        </b>{" "}
-        <span className="text-felt-muted">({WIND_JP[(seat - table.dealer + 4) % 4]})</span>
-      </p>
-      <p className="flex items-center justify-center gap-1.5 tabular-nums text-felt-muted short:justify-start short:text-[0.65rem]">
-        {(table.points[seat] + pay).toLocaleString("es-ES")}
-        {pay !== 0 && <b className={pay > 0 ? "text-[#9fe3b8]" : "text-[#ffb4a8]"}>{`${pay > 0 ? "+" : ""}${pay.toLocaleString("es-ES")}`}</b>}
-        {s.riichi && (
-          <span className="relative inline-block h-1.5 w-8 rounded-full bg-white" title="riichi">
-            <span className="absolute top-1/2 left-1/2 size-1 -translate-1/2 rounded-full bg-[#c23b2c]" />
-          </span>
-        )}
-      </p>
+    <div className="pointer-events-none absolute inset-0" style={{ transform: `rotate(${-90 * seat}deg)` }}>
+      <div
+        className="absolute flex items-center justify-center leading-none tabular-nums"
+        style={{ left: u(7.1), width: u(3.8), top: u(10.5), height: u(1.45), gap: u(0.25), fontSize: u(0.6) }}
+        title={`${SEAT_NAMES[seat]} · ${WIND_JP[wind]}`}
+      >
+        <b className={`font-serif ${wind === 0 ? "text-[#ff8a74]" : "text-white"}`} style={{ fontSize: u(0.8) }}>
+          {WIND_JP[wind]}
+        </b>
+        <span className="flex flex-col items-start" style={{ gap: u(0.08) }}>
+          <span className={seat === 0 ? "font-bold text-[#ffd27a]" : "text-[#d6e2dc]"}>{(table.points[seat] + pay).toLocaleString("es-ES")}</span>
+          {pay !== 0 && (
+            <b className={pay > 0 ? "text-[#9fe3b8]" : "text-[#ffb4a8]"} style={{ fontSize: u(0.5) }}>{`${pay > 0 ? "+" : ""}${pay.toLocaleString("es-ES")}`}</b>
+          )}
+        </span>
       </div>
-      <River river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} />
+      {s.riichi && (
+        <span className="absolute rounded-full bg-white shadow" style={{ left: u(7.6), width: u(2.8), top: u(12.1), height: u(0.22) }} title="riichi">
+          <span className="absolute top-1/2 left-1/2 -translate-1/2 rounded-full bg-[#c23b2c]" style={{ width: u(0.16), height: u(0.16) }} />
+        </span>
+      )}
+      <BoardRiver river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} />
       {seat !== 0 && (
-        <div className="flex justify-center short:shrink-0">
-          <MeldRow melds={s.melds} size="xs" />
+        <div className="absolute inset-x-0 flex items-end justify-center" style={{ top: u(16.6), height: u(1.3), gap: u(0.5) }}>
+          <span className="max-w-[20%] truncate text-felt-muted" style={{ fontSize: u(0.55) }}>
+            {SEAT_NAMES[seat]}
+          </span>
+          <span className="flex" style={{ gap: u(0.04) }}>
+            {Array.from({ length: concealed }, (_, i) => (
+              <span key={i} className="tile-down block" style={{ width: u(0.75), height: u(1) }} />
+            ))}
+          </span>
+          {s.melds.map((m, i) => (
+            <span key={i} className="flex items-end" title={m.kind}>
+              {meldTiles(m).map((t, k) =>
+                m.kind === "ankan" && (k === 0 || k === 3) ? (
+                  <span key={k} className="tile-down block" style={{ width: u(0.75), height: u(1) }} />
+                ) : (
+                  <span key={k} className="block" style={{ width: u(0.75) }}>
+                    <TileDisplay tile={t} size="fill" />
+                  </span>
+                ),
+              )}
+            </span>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-/** The table as seen from your seat: rivals around a centre panel with the round, wall and dora. Your non-optimal discards are ringed. */
+/**
+ * The table seen from your seat, the way online riichi clients lay it out:
+ * a centre panel with the round, wall and dora; around it the four rivers,
+ * each turned to face its owner; rivals' hands face down along the edges.
+ * Your non-optimal discards are ringed.
+ */
 export function Table({ table, results, payments, label = "東一局" }: { table: TableView; results: boolean[]; payments?: number[]; label?: string }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1 gap-y-2 text-xs sm:gap-x-3 short:gap-y-1">
-      <div className="col-start-2 row-start-1 self-end">
-        <Seat table={table} seat={2} results={results} payments={payments} />
-      </div>
-      <div className="col-start-1 row-start-2">
-        <Seat table={table} seat={3} results={results} payments={payments} />
-      </div>
-      <div className="table-center col-start-2 row-start-2 mx-auto grid w-28 gap-1 p-2 text-center text-[0.7rem] sm:w-36 short:w-28 short:gap-0 short:p-1 short:text-[0.6rem]">
-        <span>
-          {label}
-          {table.honba > 0 && ` · ${table.honba} 本場`}
-        </span>
-        <span className="font-serif text-2xl leading-none text-white short:text-lg">{WIND_JP[table.roundWind - 27]}</span>
-        <span className="text-sm text-[#ffd27a] tabular-nums">残り {table.wallLeft}</span>
-        <span className="flex items-center justify-center gap-1">
-          ドラ {table.doraIndicators.map((t, i) => <TileDisplay key={i} tile={t} size="xs" />)}
-        </span>
-        {table.sticks > 0 && <span className="text-felt-muted">{table.sticks} × 1000 en la mesa</span>}
-      </div>
-      <div className="col-start-3 row-start-2">
-        <Seat table={table} seat={1} results={results} payments={payments} />
-      </div>
-      <div className="col-start-2 row-start-3">
-        <Seat table={table} seat={0} results={results} payments={payments} />
+    <div className="board-wrap @container mx-auto">
+      <div className="relative aspect-square w-full select-none" style={{ ["--tw" as string]: "calc(100cqw / 18)", marginBottom: u(-1.3) }}>
+        <div
+          className="table-center absolute flex flex-col items-center justify-center text-center leading-tight"
+          style={{ left: u(6), top: u(6), width: u(6), height: u(6), gap: u(0.15), fontSize: u(0.55), borderRadius: u(0.7) }}
+        >
+          <span className="font-serif text-white" style={{ fontSize: u(0.7) }}>
+            {label}
+            {table.honba > 0 && <span className="text-felt-muted" style={{ fontSize: u(0.5) }}>{` ${table.honba}本場`}</span>}
+          </span>
+          {table.sticks > 0 && <span className="text-felt-muted">{`供託 ${table.sticks}`}</span>}
+          <span className="font-bold text-[#ffd27a] tabular-nums" style={{ fontSize: u(0.7) }}>
+            残 {table.wallLeft}
+          </span>
+          <span className="flex items-center" style={{ gap: u(0.08) }}>
+            {table.doraIndicators.map((t, i) => (
+              <span key={i} className="block" style={{ width: u(0.62) }}>
+                <TileDisplay tile={t} size="fill" />
+              </span>
+            ))}
+          </span>
+        </div>
+        {[0, 1, 2, 3].map((seat) => (
+          <SeatLayer key={seat} table={table} seat={seat} results={results} payments={payments} />
+        ))}
       </div>
     </div>
   );
