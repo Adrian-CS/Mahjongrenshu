@@ -3,6 +3,7 @@
 import { AnalyzeView } from "@/components/AnalyzeView";
 import { GameView, START_SHANTEN } from "@/components/GameView";
 import { HandRow } from "@/components/HandRow";
+import { MatchView } from "@/components/MatchView";
 import { ResultPanel, shantenLabel } from "@/components/ResultPanel";
 import { StatsPanel } from "@/components/StatsPanel";
 import { SHAPE_LABELS } from "@/components/shapeLabels";
@@ -16,7 +17,8 @@ const MODES: { id: Mode; jp: string; label: string }[] = [
   { id: "mistakes", jp: "反省", label: "Mis fallos" },
   { id: "lessons", jp: "講座", label: "Lecciones" },
   { id: "timed", jp: "早切り", label: "Contrarreloj" },
-  { id: "game", jp: "対局", label: "Partida" },
+  { id: "game", jp: "対局", label: "Partida guiada" },
+  { id: "match", jp: "対戦", label: "Contra la máquina" },
   { id: "analyze", jp: "分析", label: "Analizar" },
 ];
 
@@ -40,7 +42,7 @@ export default function Home() {
             </p>
           </div>
         </div>
-        {game.mode !== "game" && game.mode !== "analyze" && (
+        {game.mode !== "game" && game.mode !== "analyze" && game.mode !== "match" && (
           <div className="ml-auto flex gap-2 text-sm" title="Aciertos / intentos · racha">
             <span className="chip">
               ✓ <b className="text-accent">{score.correct}</b>/{score.total}
@@ -61,7 +63,7 @@ export default function Home() {
         ))}
       </nav>
 
-      {game.mode !== "analyze" && (
+      {game.mode !== "analyze" && game.mode !== "match" && (
         <div className="flex w-full flex-wrap items-center gap-2 text-sm">
           {game.mode === "lessons" ? (
             <select
@@ -116,6 +118,8 @@ export default function Home() {
 
       {game.mode === "analyze" ? (
         <AnalyzeView />
+      ) : game.mode === "match" ? (
+        <MatchView />
       ) : game.mode === "game" ? (
         <GameView difficultyId={game.difficulty.id} />
       ) : game.mode === "mistakes" && !problem && !game.generating ? (
@@ -205,7 +209,7 @@ export default function Home() {
         <p className="text-muted">Generando mano…</p>
       )}
 
-      <StatsPanel stats={game.stats} synced={game.statsSynced} error={game.statsError} />
+      {game.mode !== "match" && <StatsPanel stats={game.stats} synced={game.statsSynced} error={game.statsError} />}
 
       <footer className="mt-auto pt-8 text-xs text-muted short:pt-2">
         Tiles: FluffyStuff/riichi-mahjong-tiles (CC0). Ukeire contado sobre las copias no visibles en tu mano.

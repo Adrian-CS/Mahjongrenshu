@@ -1,0 +1,488 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  Action,
+  BotLevel,
+  DiscardOption,
+  HandEvaluation,
+  Match,
+  MatchLength,
+  SEAT_NAMES,
+  advanceMatch,
+  evaluateHand,
+  finalPoints,
+  findOption,
+  handResult,
+  isSameValue,
+  kyokuName,
+  newMatch,
+  placements,
+  playHand,
+  playerWon,
+  roundOf,
+  seatWindOf,
+  sortTiles,
+  tileName,
+} from "@/lib/mahjong";
+import { CALL_LABEL, HandTiles, MeldRow, ScoreBreakdown, Table, WaitsInfo, asProblem, outcomeText } from "./GameView";
+import { HandRow } from "./HandRow";
+import { Mascot, Stamp } from "./Mascot";
+import { TileDisplay } from "./TileDisplay";
+import { UkeireTable } from "./UkeireTable";
+
+const STORAGE_KEY = "nanikiru:match-v1";
+const WIND_JP = ["東", "南", "西", "北"];
+const SEAT_JP = ["自家", "下家", "対面", "上家"];
+
+interface SavedMatch {
+  match: Match;
+  /** Per discard of the current hand, whether it was the most efficient one (only with hints). */
+  results: boolean[];
+  /** The match is over: the final standings are on screen. */
+  over: boolean;
+}
+
+interface Hint {
+  evaluation: HandEvaluation;
+  chosen: DiscardOption;
+  correct: boolean;
+}
+
+function load(): SavedMatch | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as SavedMatch | null;
+    if (!s || !Array.isArray(s.match?.hands) || s.match.hands.length === 0) return null;
+    // Replaying checks the saved actions still fit the rules.
+    const m = s.match;
+    playHand(m.config, m.hands[m.hands.length - 1]);
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * "Contra la máquina": full offline matches (East-only or East + South)
+ * against three bots, random walls, everything saved on the device. The
+ * optional hints say when a discard wasn't the most efficient one.
+ */
+export function MatchView() {
+  const [saved, setSaved] = useState<SavedMatch | null>(null);
+  const [ready, setReady] = useState(false);
+  const [length, setLength] = useState<MatchLength>("east");
+  const [level, setLevel] = useState<BotLevel>("normal");
+  const [hints, setHints] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const [hint, setHint] = useState<Hint | null>(null);
+
+  useEffect(() => {
+    // Read after mount: the page is prerendered without localStorage.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setSaved(load());
+    setHints(localStorage.getItem(`${STORAGE_KEY}:hints`) === "1");
+    setReady(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (saved) localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      else localStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(`${STORAGE_KEY}:hints`, hints ? "1" : "0");
+    } catch {
+      // Storage unavailable: the match is just not remembered.
+    }
+  }, [saved, hints, ready]);
+
+  const view = useMemo(() => {
+    if (!saved) return null;
+    const { match } = saved;
+    const hand = match.hands[match.hands.length - 1];
+    const state = playHand(match.config, hand);
+    const d = state.decision;
+    const evaluation = d?.kind === "discard" ? evaluateHand(d.hand, { seen: d.seen, called: d.melds.length, exclude: d.forbidden }) : null;
+    return { match, hand, state, evaluation, round: roundOf(match.config, hand) };
+  }, [saved]);
+
+  if (!ready) return <p className="text-muted">Cargando…</p>;
+
+  // ----- Setup -----
+  if (!saved || !view) {
+    return (
+      <section className="card w-full space-y-4 p-5">
+        <div className="flex items-center gap-3">
+          <Stamp tone="ok">戦</Stamp>
+          <div>
+            <h2 className="font-serif text-xl font-bold tracking-wide">対戦 · Partida contra la máquina</h2>
+            <p className="text-sm text-muted">Tres rivales, muro aleatorio y todas las reglas. Funciona sin conexión: la partida se guarda en este dispositivo.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="w-20 text-muted">Duración</span>
+          <Seg
+            label="Duración"
+            value={length}
+            onChange={setLength}
+            options={[
+              ["east", "東風戦 · Este"],
+              ["hanchan", "半荘戦 · Este + Sur"],
+            ]}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="w-20 text-muted">Rivales</span>
+          <Seg
+            label="Rivales"
+            value={level}
+            onChange={setLevel}
+            options={[
+              ["easy", "Fácil"],
+              ["normal", "Normal"],
+            ]}
+          />
+          <span className="text-xs text-muted">
+            {level === "easy" ? "Solo eficiencia y pon de tiles de valor." : "Se defienden ante riichi y llaman para tanyao."}
+          </span>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+          Ayudas: avisarme cuando un descarte no es el más eficiente
+        </label>
+        <button
+          type="button"
+          autoFocus
+          className="btn btn-primary"
+          onClick={() => {
+            setHint(null);
+            setSaved({ match: newMatch(length, level), results: [], over: false });
+          }}
+        >
+          Empezar partida →
+        </button>
+      </section>
+    );
+  }
+
+  const { match, hand, state, evaluation, round } = view;
+  const label = kyokuName(hand.kyoku);
+  const myWind = WIND_JP[seatWindOf(0, round.dealer) - 27];
+  const setMatch = (m: Match, results: boolean[] = saved.results, over = false) => setSaved({ match: m, results, over });
+  const act = (action: Action, results?: boolean[]) => {
+    const hands = [...match.hands.slice(0, -1), { ...hand, actions: [...hand.actions, action] }];
+    setMatch({ ...match, hands }, results);
+  };
+  const quit = (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm"
+      onClick={() => {
+        if (saved.over || confirm("¿Abandonar la partida? Se perderá.")) {
+          setSaved(null);
+          setHint(null);
+        }
+      }}
+    >
+      {saved.over ? "Nueva partida" : "Abandonar"}
+    </button>
+  );
+  const topBar = (
+    <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+      <span className="chip font-serif">
+        {label}
+        {hand.honba > 0 && ` ${hand.honba}本場`}
+      </span>
+      <span className="chip">
+        Eres <b className="font-serif text-accent">{myWind}</b>
+        {round.dealer === 0 && " · dealer"}
+      </span>
+      <span className="text-xs text-muted">
+        {match.config.length === "east" ? "東風戦" : "半荘戦"} · rivales {match.config.botLevel === "easy" ? "fáciles" : "normales"}
+      </span>
+      <label className="ml-auto flex items-center gap-1.5 text-xs">
+        <input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+        Ayudas
+      </label>
+      {quit}
+    </div>
+  );
+  const hintBox = hint && (
+    <div className="card w-full space-y-2 p-3">
+      <Mascot>
+        {hint.correct
+          ? `¡Bien! ${tileName(hint.chosen.discard)} era de los mejores cortes (${hint.chosen.ukeire.total} tiles útiles).`
+          : hint.chosen.shanten > hint.evaluation.options[0].shanten
+            ? `Ojo: cortar ${tileName(hint.chosen.discard)} te hizo retroceder. Lo eficiente era ${hint.evaluation.bestDiscards.map(tileName).join(" o ")}.`
+            : `Con ${hint.evaluation.bestDiscards.map(tileName).join(" o ")} entraban ${hint.evaluation.options[0].ukeire.total} tiles, ${hint.evaluation.options[0].ukeire.total - hint.chosen.ukeire.total} más que con ${tileName(hint.chosen.discard)}. (A veces cortar por defensa compensa.)`}
+      </Mascot>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted">Ver la tabla de ukeire de ese turno</summary>
+        <div className="mt-2">
+          <UkeireTable evaluation={hint.evaluation} chosen={hint.chosen.discard} />
+        </div>
+      </details>
+    </div>
+  );
+
+  // ----- Final standings -----
+  if (saved.over) {
+    const result = handResult(state)!;
+    const points = finalPoints(match.config, result);
+    const place = placements(points, match.config);
+    const order = [0, 1, 2, 3].sort((a, b) => place[a] - place[b]);
+    const mine = place[0];
+    return (
+      <section className="w-full space-y-4">
+        {topBar}
+        <div className="card space-y-4 p-5">
+          <div className="flex flex-wrap items-center gap-4">
+            <Stamp tone={mine === 1 ? "ok" : mine === 4 ? "ng" : "warn"}>{["", "一", "二", "三", "四"][mine]}</Stamp>
+            <div>
+              <p className="font-serif text-2xl font-bold tracking-wide">
+                {mine === 1 ? "¡Primer puesto!" : `${mine}.º puesto`}
+                {mine === 1 && <span className="cheer ml-2">🏆</span>}
+              </p>
+              <p className="text-muted">
+                {match.config.length === "east" ? "東風戦" : "半荘戦"} terminado en {match.hands.length} manos.
+              </p>
+            </div>
+          </div>
+          <ol className="space-y-1.5">
+            {order.map((seat) => (
+              <li key={seat} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${seat === 0 ? "bg-ok-bg" : "bg-surface-2"}`}>
+                <span className="w-6 font-serif text-lg font-bold">{place[seat]}</span>
+                <span className="flex-1">
+                  {SEAT_JP[seat]} · {SEAT_NAMES[seat]}
+                </span>
+                <b className="tabular-nums">{points[seat].toLocaleString("es-ES")}</b>
+              </li>
+            ))}
+          </ol>
+          <Mascot>{mine === 1 ? "¡Enhorabuena! Has ganado la partida 💮" : mine === 4 ? "Esta vez no salió… ¡la próxima seguro que sí!" : "¡Buena partida! Otra más y subimos ese puesto."}</Mascot>
+          <button type="button" autoFocus className="btn btn-primary" onClick={() => setSaved(null)}>
+            Nueva partida →
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  // ----- End of a hand -----
+  if (state.outcome) {
+    const o = state.outcome;
+    const won = playerWon(o);
+    const { title, detail } = outcomeText(o);
+    const myMelds = state.table.seats[0].melds;
+    const next = () => {
+      setHint(null);
+      const m = advanceMatch(match);
+      if (m) setMatch(m, []);
+      else setMatch(match, saved.results, true);
+    };
+    return (
+      <section className="w-full space-y-4">
+        {topBar}
+        <div className="table-rim w-full">
+          <div className="felt space-y-3 px-2 py-4 sm:px-4">
+            {o.kind === "win" && (
+              <div className="space-y-1 text-center text-sm">
+                <p>{o.winner === 0 ? "Tu mano ganadora" : `Mano ganadora de ${SEAT_NAMES[o.winner]}`}</p>
+                <HandTiles closed={o.closed} melds={o.melds} winTile={o.winTile} won={won} />
+              </div>
+            )}
+            {!won && (
+              <div className="space-y-1 text-center text-sm">
+                <p>Tu mano final{o.kind === "exhausted" && (o.tenpai[0] ? " · tenpai" : " · noten")}</p>
+                <HandTiles closed={o.hands[0]} melds={myMelds} />
+              </div>
+            )}
+            <Table table={state.table} results={hints ? saved.results : []} payments={o.payments} label={label} />
+          </div>
+        </div>
+        <div className="card space-y-3 p-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <Stamp tone={won ? "ok" : o.kind === "exhausted" ? "warn" : o.from === 0 ? "ng" : "warn"}>
+              {won ? "和" : o.kind === "exhausted" ? "流" : o.from === 0 ? "放" : "負"}
+            </Stamp>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-serif text-xl font-bold tracking-wide">
+                {title}
+                {won && <span className="cheer ml-2">🌸</span>}
+              </p>
+              <p className="text-muted">{detail}</p>
+              {o.kind === "win" && <ScoreBreakdown score={o.score} />}
+            </div>
+            <div className="text-right">
+              <p className={`font-serif text-3xl font-extrabold tabular-nums ${o.payments[0] > 0 ? "text-accent" : o.payments[0] < 0 ? "text-muted" : ""}`}>
+                {o.payments[0] > 0 ? "+" : ""}
+                {o.payments[0].toLocaleString("es-ES")}
+              </p>
+              {o.kind === "win" && o.score.limit && <p className="text-sm text-muted">{o.score.limit}</p>}
+            </div>
+            <button type="button" onClick={next} autoFocus className="btn btn-primary w-full sm:w-auto">
+              Siguiente →
+            </button>
+          </div>
+          {hints && saved.results.length > 0 && (
+            <Mascot>
+              Descartes más eficientes en esta mano: {saved.results.filter(Boolean).length} de {saved.results.length}.
+            </Mascot>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  const d = state.decision!;
+  const header = (
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted">
+      <span className="font-serif text-lg tracking-widest text-white">{label}</span>
+      <span>eres {myWind}</span>
+      {d.kind === "discard" && d.furiten && <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>}
+    </div>
+  );
+  const missed =
+    d.missedRon.length > 0 ? (
+      <p className="rounded-xl bg-ng-bg px-3 py-2 text-sm text-ng">
+        {d.missedRon.map((m) => `${SEAT_NAMES[m.from]} descartó ${tileName(m.tile)}`).join(" y ")}, que completaba tu mano, pero sin yaku no puedes hacer ron (y dejarlo
+        pasar te deja en furiten hasta tu próximo descarte).
+      </p>
+    ) : null;
+  const results = hints ? saved.results : [];
+
+  // ----- A call on a rival's discard -----
+  if (d.kind === "call") {
+    return (
+      <section className="w-full space-y-4">
+        {topBar}
+        <div className="table-rim w-full">
+          <div className="felt space-y-3 px-2 py-4 sm:px-4">
+            {header}
+            {missed}
+            <Table table={d.table} results={results} label={label} />
+            <HandTiles closed={d.hand} melds={d.melds} />
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+              <span className="flex items-center gap-1">
+                {SEAT_NAMES[d.from]} descarta <TileDisplay tile={d.tile} size="md" />
+              </span>
+              {d.options.map((o, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => act({ type: "call", option: o })}
+                  className={`btn btn-call ${o.type === "chi" ? "btn-riichi" : o.type === "pon" ? "btn-pon" : "btn-kan"}`}
+                >
+                  <span className="kanji">{o.type === "chi" ? "チー" : o.type === "pon" ? "ポン" : "カン"}</span>
+                  <span className="es flex items-center gap-0.5">
+                    {CALL_LABEL(o)}
+                    {o.type === "chi" && o.tiles.map((t) => <TileDisplay key={t} tile={t} size="xs" />)}
+                  </span>
+                </button>
+              ))}
+              <button type="button" autoFocus onClick={() => act({ type: "call", option: null })} className="btn btn-call btn-pass">
+                <span className="kanji">見送り</span>
+                <span className="es">Pasar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        {hintBox}
+      </section>
+    );
+  }
+
+  // ----- A discard -----
+  if (!evaluation) return null;
+  const problem = asProblem(d);
+  const tiles = [...problem.hand, problem.draw];
+  const discard = (index: number) => {
+    const tile = tiles[index];
+    if (d.forbidden.includes(tile)) return;
+    if (armed && !d.riichiTiles.includes(tile)) return;
+    const option = findOption(evaluation, tile);
+    const correct = isSameValue(option, evaluation.options[0]);
+    setHint(hints ? { evaluation, chosen: option, correct } : null);
+    setArmed(false);
+    act({ type: "discard", tile, riichi: armed }, [...saved.results, correct]);
+  };
+  const riverTiles = d.table.seats[0].river.map((r) => r.tile);
+
+  return (
+    <section className="w-full space-y-4">
+      {topBar}
+      <div className="table-rim w-full">
+        <div className="felt space-y-3 px-2 py-4 sm:px-4 short:py-2">
+          {header}
+          {missed}
+          <Table table={d.table} results={results} label={label} />
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <HandRow
+                hand={problem.hand}
+                draw={problem.draw}
+                chosenIndex={null}
+                bestDiscards={[]}
+                onDiscard={discard}
+                separateDraw={d.drawn !== null}
+                disabledTiles={d.forbidden}
+              />
+            </div>
+            <MeldRow melds={d.melds} size="md" />
+          </div>
+          {d.forbidden.length > 0 && (
+            <p className="text-center text-sm text-felt-muted">Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.</p>
+          )}
+          {d.drawn !== null && (
+            <WaitsInfo
+              hand={problem.hand}
+              melds={d.melds}
+              river={riverTiles}
+              riichi={d.table.seats[0].riichi}
+              dora={d.table.doraIndicators}
+              seatWind={seatWindOf(0, round.dealer)}
+              roundWind={round.roundWind}
+            />
+          )}
+          {(d.riichiTiles.length > 0 || d.kanOptions.length > 0) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+              {d.riichiTiles.length > 0 && (
+                <button type="button" onClick={() => setArmed(!armed)} aria-pressed={armed} className={`btn btn-call btn-riichi ${armed ? "on" : ""}`}>
+                  <span className="kanji">立直</span>
+                  <span className="es">{armed ? "Elige el descarte" : "Riichi"}</span>
+                </button>
+              )}
+              {d.kanOptions.map((k) => (
+                <button key={`${k.kind}${k.tile}`} type="button" onClick={() => act({ type: "kan", kind: k.kind, tile: k.tile })} className="btn btn-call btn-kan">
+                  <span className="kanji">カン</span>
+                  <span className="es flex items-center gap-1">
+                    {k.kind === "ankan" ? "Cerrado" : "Añadido"} <TileDisplay tile={k.tile} size="xs" />
+                  </span>
+                </button>
+              ))}
+              {armed && (
+                <span className="w-full text-center text-felt-muted">
+                  Descartes que te dejan tenpai: {sortTiles(d.riichiTiles).map(tileName).join(", ")}. Después robas y descartas solo.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {hintBox}
+      <p className="text-sm text-muted">Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku.</p>
+    </section>
+  );
+}

@@ -51,7 +51,7 @@ export const DIFFICULTIES: Difficulty[] = [
   { id: "hard", label: "Difícil (2–3 shanten)", minShanten: 2, maxShanten: 3 },
 ];
 
-export type Mode = "normal" | "review" | "lessons" | "analyze" | "timed" | "mistakes" | "game";
+export type Mode = "normal" | "review" | "lessons" | "analyze" | "timed" | "mistakes" | "game" | "match";
 
 /** Seconds per hand in timed mode. */
 export const TIME_LIMITS = [5, 10, 20];
@@ -114,7 +114,7 @@ const SESSION_KEY = "nanikiru:session";
 function loadSession(): SavedSession | null {
   try {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as SavedSession | null;
-    if (!s || !["normal", "review", "lessons", "analyze", "timed", "mistakes", "game"].includes(s.mode)) return null;
+    if (!s || !["normal", "review", "lessons", "analyze", "timed", "mistakes", "game", "match"].includes(s.mode)) return null;
     // Reject a corrupted or outdated saved hand rather than crash on it.
     if (s.problem) evaluateHand(problemTiles(s.problem));
     return s;
@@ -193,7 +193,7 @@ export function useGameController() {
     (d: Difficulty = difficulty, m: Mode = mode, lesson?: number, step = 0) => {
       requestToken.current++; // any pending generated hand is now stale
       // Hand analysis and the scripted game have their own views and state.
-      if (m === "analyze" || m === "game") {
+      if (m === "analyze" || m === "game" || m === "match") {
         setProblem(null);
         setChosenIndex(null);
         setTimedOut(false);

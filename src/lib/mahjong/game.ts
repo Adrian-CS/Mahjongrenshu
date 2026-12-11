@@ -33,9 +33,39 @@ export const SEAT_NAMES = ["Tú", "Shimocha", "Toimen", "Kamicha"];
 export const LIVE_START = 52;
 export const LIVE_END = 122;
 const EAST = 27;
-const ROUND_WIND = EAST;
-const DEALER = 0;
 const START_POINTS = 25_000;
+
+/** Bot strength: "easy" plays efficiency only; "normal" also defends against riichi and calls for tanyao. */
+export type BotLevel = "easy" | "normal";
+
+/**
+ * Where a hand sits in a match. Seat 0 is always the player; seats follow
+ * turn order (1 = shimocha, 2 = toimen, 3 = kamicha). The default is the
+ * scripted game's: the player deals East 1 with 25 000 each.
+ */
+export interface RoundContext {
+  /** Seat of the dealer (East this hand). */
+  dealer: number;
+  /** 27 = East round, 28 = South round. */
+  roundWind: Tile;
+  honba: number;
+  /** Riichi sticks left on the table by earlier hands. */
+  sticks: number;
+  points: number[];
+  botLevel: BotLevel;
+}
+
+export const DEFAULT_ROUND: RoundContext = {
+  dealer: 0,
+  roundWind: EAST,
+  honba: 0,
+  sticks: 0,
+  points: [START_POINTS, START_POINTS, START_POINTS, START_POINTS],
+  botLevel: "easy",
+};
+
+/** A seat's wind (27 = East…) for this dealer. */
+export const seatWindOf = (seat: number, dealer: number): Tile => EAST + ((seat - dealer + 4) % 4);
 
 export type CallOption = { type: "pon" } | { type: "minkan" } | { type: "chi"; tiles: [Tile, Tile] };
 
@@ -65,6 +95,9 @@ export interface SeatView {
 
 export interface TableView {
   seats: SeatView[];
+  dealer: number;
+  roundWind: Tile;
+  honba: number;
   doraIndicators: Tile[];
   /** Tiles left in the live wall. */
   wallLeft: number;
@@ -223,7 +256,28 @@ export function tenpaiDiscards(closed: Tile[], called = 0): Tile[] {
 }
 
 const count = (tiles: Tile[], t: Tile) => tiles.filter((x) => x === t).length;
-const isValueTile = (tile: Tile, seat: number) => tile >= 31 || tile === ROUND_WIND || tile === EAST + seat;
+const isValueTile = (tile: Tile, seatWind: Tile, roundWind: Tile) => tile >= 31 || tile === roundWind || tile === seatWind;
+const isTerminalOrHonor = (t: Tile) => isHonor(t) || t % 9 === 0 || t % 9 === 8;
+
+/**
+ * How dangerous `tile` is to discard against a riichi whose river is `river`
+ * (0 = safe). Genbutsu is safe; honors get safer as more copies are visible;
+ * number tiles are safer on suji, and middle tiles are the most dangerous.
+ */
+export function dangerAgainst(tile: Tile, river: Tile[], visible: Counts): number {
+  if (river.includes(tile)) return 0;
+  if (isHonor(tile)) return visible[tile] >= 3 ? 1 : visible[tile] === 2 ? 2 : 4;
+  const n = tile % 9; // 0..8
+  const inRiver = (d: number) => n + d >= 0 && n + d <= 8 && river.includes(tile + d);
+  const low = inRiver(-3);
+  const high = inRiver(3);
+  if (n === 0 || n === 8) return low || high ? 2 : 5;
+  if (n === 1 || n === 7 || n === 2 || n === 6) {
+    const side = n < 4 ? high : low;
+    return side ? 3 : 7;
+  }
+  return low && high ? 3 : low || high ? 6 : 9;
+}
 
 /** The most efficient allowed discard for a concealed hand, as a problem for representativeDiscard. */
 function efficientDiscard(closed: Tile[], called: number, seen: Counts | undefined, tiebreak: boolean, exclude: Tile[] = []): Tile {
@@ -231,9 +285,61 @@ function efficientDiscard(closed: Tile[], called: number, seen: Counts | undefin
   return representativeDiscard(problem, evaluateHand(closed, { tiebreak, seen, called, exclude }));
 }
 
+/**
+ * A normal bot's discard: efficiency, unless a rival is in riichi and the bot
+ * isn't tenpai. Then it folds: the least dangerous tile against every riichi,
+ * the most efficient among equally safe ones.
+ */
+function botDiscard(closed: Tile[], called: number, exclude: Tile[], riichiRivers: Tile[][], visible: Counts): Tile {
+  const evaluation = evaluateHand(closed, { tiebreak: false, called, exclude });
+  const best = evaluation.options[0];
+  if (riichiRivers.length === 0 || best.shanten === 0) {
+    const problem: Problem = { hand: sortTiles(closed.slice(0, -1)), draw: closed[closed.length - 1] };
+    return representativeDiscard(problem, evaluation);
+  }
+  let pick = best.discard;
+  let pickDanger = Infinity;
+  for (const o of evaluation.options) {
+    const danger = Math.max(...riichiRivers.map((r) => dangerAgainst(o.discard, r, visible)));
+    if (danger < pickDanger) {
+      pick = o.discard;
+      pickDanger = danger;
+    }
+  }
+  return pick;
+}
+
+/** Whether a normal bot calls this tile for tanyao: a simple tile, a hand nearly free of terminals and honors, and a call that advances it. */
+function tanyaoCall(closed: Tile[], called: number, tile: Tile, option: CallOption): boolean {
+  if (isTerminalOrHonor(tile) || closed.filter(isTerminalOrHonor).length > 1) return false;
+  const rest = option.type === "chi" ? remove(remove(closed, option.tiles[0]), option.tiles[1]) : remove(closed, tile, 2);
+  if (option.type === "chi" && option.tiles.some(isTerminalOrHonor)) return false;
+  // After the call the bot discards one tile: compare its best shanten then with now.
+  let after = Infinity;
+  for (const t of new Set(rest)) after = Math.min(after, calculateShanten(toCounts(remove(rest, t)), called + 1));
+  return after < calculateShanten(toCounts(closed), called);
+}
+
+/** The chi options for a hand on `tile` (no honors; the two tiles around it). */
+function chiOptions(closed: Tile[], tile: Tile): CallOption[] {
+  if (isHonor(tile)) return [];
+  const r = tile % 9;
+  const has = (d: number) => r + d >= 0 && r + d <= 8 && closed.includes(tile + d);
+  const out: CallOption[] = [];
+  for (const [a, b] of [
+    [-2, -1],
+    [-1, 1],
+    [1, 2],
+  ]) {
+    if (has(a) && has(b)) out.push({ type: "chi", tiles: [tile + a, tile + b] });
+  }
+  return out;
+}
+
 /** Plays the hand, asking `agent` for each of the player's decisions; stops when it returns null. */
-export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameState {
+export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent, round: RoundContext = DEFAULT_ROUND): GameState {
   const { wall } = game;
+  const { dealer: DEALER, roundWind: ROUND_WIND, honba, botLevel } = round;
   const dead = wall.slice(LIVE_END);
   const seats: Seat[] = [0, 1, 2, 3].map((s) => ({
     closed: wall.slice(s * 13, s * 13 + 13),
@@ -247,11 +353,11 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
     discarded: false,
     forbidden: [],
   }));
-  const points = [START_POINTS, START_POINTS, START_POINTS, START_POINTS];
+  const points = [...round.points];
   let live = LIVE_START;
   let liveEnd = LIVE_END;
   let kans = 0;
-  let sticks = 0;
+  let sticks = round.sticks;
   let anyCall = false;
   let playerTurns = 0;
   let playerDiscards = 0;
@@ -260,6 +366,9 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
   const doraIndicators = () => dead.slice(0, 1 + kans);
   const table = (): TableView => ({
     seats: seats.map((s) => ({ river: s.river.map((r) => ({ ...r })), melds: s.melds.map((m) => ({ ...m })), riichi: s.riichi })),
+    dealer: DEALER,
+    roundWind: ROUND_WIND,
+    honba,
     doraIndicators: doraIndicators(),
     wallLeft: liveEnd - live,
     sticks,
@@ -290,7 +399,7 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
         ...flags,
         tenhou: firstDraw && seat === DEALER,
         chiihou: firstDraw && seat !== DEALER,
-        seatWind: EAST + seat,
+        seatWind: seatWindOf(seat, DEALER),
         roundWind: ROUND_WIND,
         doraIndicators: doraIndicators(),
         uraIndicators: dead.slice(5, 5 + 1 + kans),
@@ -301,6 +410,13 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
 
   const win = (winner: number, from: number | null, winTile: Tile, closed: Tile[], score: HandScore): GameState => {
     const pay = payments(score.base, winner, from, DEALER);
+    // Honba: 300 per counter, from the discarder or split among everyone on tsumo.
+    for (let k = 0; k < 4; k++) {
+      if (k === winner) continue;
+      const extra = from === null ? 100 * honba : k === from ? 300 * honba : 0;
+      pay[k] -= extra;
+      pay[winner] += extra;
+    }
     pay[winner] += sticks * 1000;
     return {
       decision: null,
@@ -450,7 +566,12 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
       riichi = !!action.riichi;
       playerDiscards++;
     } else {
-      tile = efficientDiscard(s.closed, s.melds.length, undefined, false, drawn === null ? s.forbidden : []);
+      const exclude = drawn === null ? s.forbidden : [];
+      const riichiRivers = seats.filter((o, k) => k !== seat && o.riichi).map((o) => o.river.map((r) => r.tile));
+      tile =
+        botLevel === "normal"
+          ? botDiscard(s.closed, s.melds.length, exclude, riichiRivers, seenOnTable())
+          : efficientDiscard(s.closed, s.melds.length, undefined, false, exclude);
       riichi =
         s.melds.length === 0 &&
         liveEnd - live >= 4 &&
@@ -468,7 +589,8 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
       for (let k = 1; k < 4 && !caller; k++) {
         const r = (seat + k) % 4;
         const o = seats[r];
-        if (r !== 0 && !o.riichi && count(o.closed, tile) >= 2 && isValueTile(tile, r) && leavesLegalDiscard(o.closed, tile, { type: "pon" }))
+        if (r === 0 || o.riichi || count(o.closed, tile) < 2 || !leavesLegalDiscard(o.closed, tile, { type: "pon" })) continue;
+        if (isValueTile(tile, seatWindOf(r, DEALER), ROUND_WIND) || (botLevel === "normal" && tanyaoCall(o.closed, o.melds.length, tile, { type: "pon" })))
           caller = { seat: r, option: { type: "pon" } };
       }
       const p = seats[0];
@@ -476,17 +598,7 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
         const options: CallOption[] = [];
         if (count(p.closed, tile) >= 2) options.push({ type: "pon" });
         if (count(p.closed, tile) >= 3 && kans < 4) options.push({ type: "minkan" });
-        if (seat === 3 && !isHonor(tile)) {
-          const r = tile % 9;
-          const has = (d: number) => r + d >= 0 && r + d <= 8 && p.closed.includes(tile + d);
-          for (const [a, b] of [
-            [-2, -1],
-            [-1, 1],
-            [1, 2],
-          ]) {
-            if (has(a) && has(b)) options.push({ type: "chi", tiles: [tile + a, tile + b] });
-          }
-        }
+        if (seat === 3) options.push(...chiOptions(p.closed, tile));
         // A call that would leave only forbidden discards isn't allowed.
         for (let i = options.length - 1; i >= 0; i--) if (!leavesLegalDiscard(p.closed, tile, options[i])) options.splice(i, 1);
         if (options.length > 0) {
@@ -506,6 +618,15 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
           if (action.type !== "call") throw new Error("Expected a call decision");
           if (action.option) caller = { seat: 0, option: action.option };
         }
+      }
+      // A normal bot next in turn may chi for tanyao (the player passed or had nothing).
+      const chiSeat = (seat + 1) % 4;
+      if (!caller && botLevel === "normal" && chiSeat !== 0 && !seats[chiSeat].riichi) {
+        const o = seats[chiSeat];
+        const chi = chiOptions(o.closed, tile).find(
+          (opt) => leavesLegalDiscard(o.closed, tile, opt) && tanyaoCall(o.closed, o.melds.length, tile, opt),
+        );
+        if (chi) caller = { seat: chiSeat, option: chi };
       }
       if (caller) {
         callMeld(caller.seat, seat, tile, caller.option);
@@ -529,15 +650,23 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
 }
 
 /** What a ron on `tile` would be worth to the player with this concealed hand and melds (null: not a win). */
-export function playerRonScore(closed: Tile[], melds: Meld[], tile: Tile, riichi: boolean, doraIndicators: Tile[]): HandScore | null {
+export function playerRonScore(
+  closed: Tile[],
+  melds: Meld[],
+  tile: Tile,
+  riichi: boolean,
+  doraIndicators: Tile[],
+  seatWind: Tile = EAST,
+  roundWind: Tile = EAST,
+): HandScore | null {
   if (calculateShanten(toCounts([...closed, tile]), melds.length) !== -1) return null;
-  return scoreHand([...closed, tile], { winTile: tile, tsumo: false, riichi, seatWind: EAST, roundWind: ROUND_WIND, doraIndicators }, melds);
+  return scoreHand([...closed, tile], { winTile: tile, tsumo: false, riichi, seatWind, roundWind, doraIndicators }, melds);
 }
 
 /** Replays the player's actions so far: the next decision, or how the hand ended. */
-export function playGame(game: Pick<ScriptedGame, "wall">, actions: Action[]): GameState {
+export function playGame(game: Pick<ScriptedGame, "wall">, actions: Action[], round: RoundContext = DEFAULT_ROUND): GameState {
   let i = 0;
-  return simulate(game, () => (i < actions.length ? actions[i++] : null));
+  return simulate(game, () => (i < actions.length ? actions[i++] : null), round);
 }
 
 /** The player's efficiency agent: optimal discard (all visible tiles counted), riichi on tenpai, no calls or kans. */

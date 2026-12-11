@@ -1,0 +1,28 @@
+// After `next build`: list every built asset in out/sw.js so the installed app
+// works offline from the first visit (not only the pages already opened), and
+// derive the cache version from them so each deploy replaces the old cache.
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+
+const OUT = "out";
+const files = [];
+const walk = (dir) => {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path);
+    else files.push("/" + relative(OUT, path).split(sep).join("/"));
+  }
+};
+walk(join(OUT, "_next", "static"));
+files.sort();
+
+const swPath = join(OUT, "sw.js");
+let sw = readFileSync(swPath, "utf8");
+const marker = "const PRECACHE = [";
+if (!sw.includes(marker)) throw new Error("sw.js: PRECACHE list not found");
+const hash = createHash("sha256").update(files.join("\n")).digest("hex").slice(0, 10);
+sw = sw.replace(/const VERSION = "[^"]*";/, `const VERSION = "${hash}";`);
+sw = sw.replace(marker, `${marker}\n${files.map((f) => `  ${JSON.stringify(f)},`).join("\n")}`);
+writeFileSync(swPath, sw);
+console.log(`sw.js: ${files.length} built assets precached (cache ${hash})`);

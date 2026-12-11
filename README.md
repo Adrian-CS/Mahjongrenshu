@@ -65,8 +65,12 @@ Instalable desde el navegador (Android: "Instalar app"; iOS: Compartir →
 "Añadir a pantalla de inicio"). El manifest (`src/app/manifest.ts`) pide
 pantalla completa y orientación horizontal; Android lo respeta, iOS ignora la
 orientación del manifest, así que ahí se muestra el aviso de girar el móvil.
-`public/sw.js` cachea la app y los tiles para jugar sin conexión: al cambiar
-la lista de assets precacheados, sube `VERSION`.
+`public/sw.js` cachea la app y los tiles para jugar sin conexión. Tras
+`next build`, `scripts/precache.mjs` añade a su lista todos los assets
+generados (`out/_next/static`) y fija `VERSION` a partir de ellos, así que la
+app entera queda disponible offline desde la primera visita y cada deploy
+renueva la caché. Con Cloudflare Access delante, ábrela una vez con conexión
+(y sesión iniciada) en el móvil; después arranca sin red.
 
 ## Deploy (Cloudflare Pages)
 
@@ -145,6 +149,21 @@ Build command `npm run build`, output directory `out` (o
   - No modela: abortos (cuatro vientos, cuatro kanes de varios jugadores…),
     nagashi mangan, ron múltiple (gana el primero en orden), akadora ni honba. La dificultad elige el shanten de tu mano
     repartida. No cuenta para marcador ni estadísticas.
+- **Contra la máquina (対戦, offline):** partidas completas contra tres bots,
+  sin guion y sin conexión (`src/lib/mahjong/match.ts`, `MatchView`).
+  - 東風戦 (solo Este) o 半荘戦 (Este + Sur); tu viento inicial es aleatorio.
+  - Dealer rotatorio con renchan, honba (+300 por contador) y palitos de
+    riichi que pasan a la mano siguiente; termina si alguien baja de cero, al
+    pasar la última mano o si el último dealer gana yendo primero
+    (agari-yame). Los palitos que quedan al final son para el primero.
+  - Rivales «Fácil» (eficiencia y pon de tiles de valor, como en la partida
+    guiada) o «Normal»: además se retiran ante un riichi si no están en
+    tenpai (genbutsu, suji, honores ya vistos, los tiles del medio son los más
+    peligrosos) y hacen pon/chi para tanyao.
+  - Ayudas opcionales: tras cada descarte, la mascota dice si era el más
+    eficiente y deja ver la tabla de ukeire de ese turno.
+  - Todo se guarda en el dispositivo (`localStorage`): muro de cada mano y tus
+    acciones, que se reproducen para retomar la partida.
 - **Analizar mi mano:** monta una mano de una partida real (paleta de tiles o
   notación pegada) y ve el mejor descarte, la tabla y la explicación de
   cualquier corte.
