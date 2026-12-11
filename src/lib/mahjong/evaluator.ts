@@ -40,14 +40,14 @@ export interface HandEvaluation {
  * `visible` is the set of tiles the player can see (their full 14-tile hand),
  * used to count how many copies are still unseen.
  */
-export function calculateUkeire(hand13: Counts, visible: Counts = hand13): Ukeire {
-  const base = calculateShanten(hand13);
+export function calculateUkeire(hand13: Counts, visible: Counts = hand13, called = 0): Ukeire {
+  const base = calculateShanten(hand13, called);
   const tiles: UkeireTile[] = [];
   let total = 0;
-  for (const tile of candidateDraws(hand13, base)) {
+  for (const tile of candidateDraws(hand13, base, called)) {
     if (hand13[tile] >= COPIES_PER_TILE) continue;
     hand13[tile]++;
-    const improved = calculateShanten(hand13) < base;
+    const improved = calculateShanten(hand13, called) < base;
     hand13[tile]--;
     if (!improved) continue;
     const remaining = COPIES_PER_TILE - visible[tile];
@@ -67,8 +67,8 @@ const ALL_TILES = Array.from({ length: TILE_KINDS }, (_, i) => i);
  * the current shanten, since there a new kind of tile counts. Skipping the
  * rest gives the same result much faster.
  */
-function candidateDraws(hand13: Counts, shanten: number): number[] {
-  if (chiitoitsuShanten(hand13) <= shanten || kokushiShanten(hand13) <= shanten) return ALL_TILES;
+function candidateDraws(hand13: Counts, shanten: number, called = 0): number[] {
+  if (called === 0 && (chiitoitsuShanten(hand13) <= shanten || kokushiShanten(hand13) <= shanten)) return ALL_TILES;
   const out: number[] = [];
   for (let tile = 0; tile < TILE_KINDS; tile++) {
     if (hand13[tile] > 0) {
@@ -91,7 +91,7 @@ function candidateDraws(hand13: Counts, shanten: number): number[] {
  * Improvement tiles of a 13-tile hand: draws that keep the shanten but, after
  * the best discard, leave a hand with more ukeire than now.
  */
-export function calculateImprovement(hand13: Counts, visible: Counts, shanten: number, ukeire: Ukeire): Ukeire {
+export function calculateImprovement(hand13: Counts, visible: Counts, shanten: number, ukeire: Ukeire, called = 0): Ukeire {
   const accepted = new Set(ukeire.tiles.map((u) => u.tile));
   const tiles: UkeireTile[] = [];
   let total = 0;
@@ -104,7 +104,7 @@ export function calculateImprovement(hand13: Counts, visible: Counts, shanten: n
     for (let cut = 0; cut < TILE_KINDS && !improves; cut++) {
       if (cut === draw || hand13[cut] === 0) continue;
       hand13[cut]--;
-      if (calculateShanten(hand13) === shanten && ukeireExceeds(hand13, visible, shanten, ukeire.total)) improves = true;
+      if (calculateShanten(hand13, called) === shanten && ukeireExceeds(hand13, visible, shanten, ukeire.total, called)) improves = true;
       hand13[cut]++;
     }
     visible[draw]--;
@@ -117,13 +117,13 @@ export function calculateImprovement(hand13: Counts, visible: Counts, shanten: n
 }
 
 /** Whether a hand at `shanten` accepts more than `threshold` tiles; stops counting once it does. */
-function ukeireExceeds(hand13: Counts, visible: Counts, shanten: number, threshold: number): boolean {
+function ukeireExceeds(hand13: Counts, visible: Counts, shanten: number, threshold: number, called = 0): boolean {
   let total = 0;
-  for (const tile of candidateDraws(hand13, shanten)) {
+  for (const tile of candidateDraws(hand13, shanten, called)) {
     const remaining = COPIES_PER_TILE - visible[tile];
     if (remaining <= 0 || hand13[tile] >= COPIES_PER_TILE) continue;
     hand13[tile]++;
-    const improved = calculateShanten(hand13) < shanten;
+    const improved = calculateShanten(hand13, called) < shanten;
     hand13[tile]--;
     if (improved && (total += remaining) > threshold) return true;
   }
@@ -152,11 +152,12 @@ export function isSameValue(a: DiscardOption, b: DiscardOption): boolean {
  */
 export function evaluateHand(
   hand: Tile[],
-  { tiebreak = true, seen }: { tiebreak?: boolean; seen?: Counts } = {},
+  { tiebreak = true, seen, called = 0 }: { tiebreak?: boolean; seen?: Counts; called?: number } = {},
 ): HandEvaluation {
   const counts = toCounts(hand);
-  if (countTiles(counts) !== 14) {
-    throw new Error(`evaluateHand expects 14 tiles, got ${countTiles(counts)}`);
+  // With called melds (pon, chi, kan) the concealed part is 3 tiles shorter per meld.
+  if (countTiles(counts) !== 14 - 3 * called) {
+    throw new Error(`evaluateHand expects ${14 - 3 * called} tiles, got ${countTiles(counts)}`);
   }
   // Tiles the player can see: their own hand plus, in a game, discards and dora indicators.
   const visibleCounts = () => {
@@ -169,8 +170,8 @@ export function evaluateHand(
   for (let tile = 0; tile < TILE_KINDS; tile++) {
     if (counts[tile] === 0) continue;
     counts[tile]--;
-    const shanten = calculateShanten(counts);
-    const ukeire = calculateUkeire(counts, visibleCounts());
+    const shanten = calculateShanten(counts, called);
+    const ukeire = calculateUkeire(counts, visibleCounts(), called);
     counts[tile]++;
     options.push({ discard: tile, shanten, ukeire });
   }
@@ -182,7 +183,7 @@ export function evaluateHand(
     const visible = visibleCounts();
     for (const o of top) {
       counts[o.discard]--;
-      o.improvement = calculateImprovement(counts, visible, o.shanten, o.ukeire);
+      o.improvement = calculateImprovement(counts, visible, o.shanten, o.ukeire, called);
       counts[o.discard]++;
     }
     options.sort(compareOptions);

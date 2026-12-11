@@ -2,329 +2,546 @@ import { evaluateHand } from "./evaluator";
 import { Problem, Rng, drawTiles } from "./generator";
 import { representativeDiscard } from "./review";
 import { calculateShanten } from "./shanten";
-import { COPIES_PER_TILE, Counts, TILE_KINDS, Tile, sortTiles, toCounts } from "./tiles";
-import { HandScore, scoreHand } from "./yaku";
+import { COPIES_PER_TILE, Counts, TILE_KINDS, Tile, isHonor, sortTiles, toCounts } from "./tiles";
+import { CalledMeld, HandScore, isClosedHand, meldTiles, payments, scoreHand } from "./yaku";
 
 /**
- * Scripted game ("Partida"): the player (seat 0, East, dealer) and three
- * rivals are dealt from a fixed wall in an East round and take turns drawing
- * and discarding until someone wins or the wall runs out. No calls.
+ * Scripted game ("Partida"): one hand of riichi mahjong, East round, the
+ * player in seat 0 (East, dealer) against three bots, dealt from a fixed wall.
  *
- * - A hand needs a yaku to win (see yaku.ts). A closed tsumo always has menzen
- *   tsumo; a ron needs riichi or a yaku in the hand itself.
- * - Rivals are bots that play pure tile efficiency, declare riichi as soon as
- *   they reach tenpai and then discard every tile they draw.
- * - The player may declare riichi when a discard leaves them tenpai; from then
- *   on their draws are discarded automatically.
- * - Ron is declared automatically when it's allowed. Furiten: a wait in your
- *   own discards forbids ron, and letting a winning tile pass (no yaku)
- *   forbids it until your next discard.
+ * Wall: 52 tiles dealt, a 70-tile live wall and a 14-tile dead wall (dora
+ * indicators, ura indicators, kan replacement tiles). Rules: calls (pon, chi,
+ * open and closed kan, added kan), riichi, furiten (permanent, temporary and
+ * riichi), yaku needed to win, situational yaku (ippatsu, double riichi,
+ * haitei, houtei, rinshan, chankan, tenhou, chiihou), kan dora and ura dora,
+ * fu and points, riichi sticks and noten payments. Not modelled: abortive
+ * draws, nagashi mangan, multiple ron (head bump: first in turn order wins),
+ * swap-calling restrictions, red fives.
  *
- * Rivals never react to the player, so their whole game is precomputed from
- * the wall. A wall is only accepted if the player's efficiency route (the
- * optimal discard each turn, counting every visible tile, with riichi on
- * reaching tenpai) wins before any rival, so every game can be won.
+ * Bots play tile efficiency, pon dragons and their own value winds (which
+ * gives them a yaku), otherwise stay closed and declare riichi on reaching
+ * tenpai. They are deterministic, so the whole hand is a pure function of the
+ * wall and the player's actions; it's replayed from the start on each step.
+ *
+ * A wall is only accepted if the player's efficiency route (optimal discard
+ * every turn, riichi on reaching tenpai, no calls) wins the hand, so every
+ * game can be won by playing well.
  */
 
-/** Turns per seat: 4 × 13 dealt + 4 × 17 drawn = 120 tiles, leaving a 16-tile dead wall. */
-export const GAME_ROUNDS = 17;
-export const RIVALS = 3;
 export const SEAT_NAMES = ["Tú", "Shimocha", "Toimen", "Kamicha"];
+export const LIVE_START = 52;
+export const LIVE_END = 122;
 const EAST = 27;
 const ROUND_WIND = EAST;
+const DEALER = 0;
+const START_POINTS = 25_000;
 
-export interface RivalScript {
-  /** 13-tile hand at the start of each round, before drawing. */
-  hands: Tile[][];
-  /** Discard of each round played. */
-  discards: Tile[];
-  /** Round whose discard declared riichi, if any. */
-  riichiAt: number | null;
+export type CallOption = { type: "pon" } | { type: "minkan" } | { type: "chi"; tiles: [Tile, Tile] };
+
+export type Action =
+  | { type: "discard"; tile: Tile; riichi?: boolean }
+  | { type: "kan"; kind: "ankan" | "kakan"; tile: Tile }
+  | { type: "call"; option: CallOption | null };
+
+export interface RiverTile {
+  tile: Tile;
+  /** Declared riichi with this discard (drawn sideways). */
+  riichi: boolean;
+  /** Taken by another seat's call. */
+  called: boolean;
 }
 
-/** How the hand ends among the rivals alone, if the player doesn't end it first. */
-export interface RivalEnd {
-  round: number;
-  /** 1..3: the seat whose turn it is (who draws, or who discards the winning tile). */
-  seat: number;
-  kind: "tsumo" | "ron";
-  winner: number;
-  score: HandScore;
+export interface Meld extends CalledMeld {
+  /** Seat the called tile came from (null for a concealed kan). */
+  from: number | null;
 }
 
-export interface ScriptedGame {
-  /** The player's dealt 13-tile hand, sorted. */
-  start: Tile[];
-  /** draws[round][seat]: the tile each seat draws on each round. */
-  draws: Tile[][];
-  /** Dora indicator, face up from the start. */
-  doraIndicator: Tile;
-  /** Seats 1..3 at indices 0..2. */
-  rivals: RivalScript[];
-  rivalEnd: RivalEnd | null;
-  /** The player's efficiency route on this wall, its riichi and how it wins. */
-  parDiscards: Tile[];
-  parRiichi: number | null;
-  parOutcome: Outcome;
+export interface SeatView {
+  river: RiverTile[];
+  melds: Meld[];
+  riichi: boolean;
 }
 
-export type Outcome =
-  | { kind: "tsumo"; round: number; score: HandScore }
-  | { kind: "ron"; round: number; from: number; score: HandScore }
-  | { kind: "dealt-in"; round: number; winner: number; score: HandScore }
-  | { kind: "rival-tsumo"; round: number; winner: number; score: HandScore }
-  | { kind: "rival-ron"; round: number; winner: number; from: number; score: HandScore }
-  | { kind: "exhausted"; round: number };
+export interface TableView {
+  seats: SeatView[];
+  doraIndicators: Tile[];
+  /** Tiles left in the live wall. */
+  wallLeft: number;
+  /** Riichi sticks on the table. */
+  sticks: number;
+  /** Points before this hand's result (riichi sticks already paid). */
+  points: number[];
+}
 
 export interface MissedRon {
   tile: Tile;
   from: number;
 }
 
-export interface Decision {
-  round: number;
-  problem: Problem;
-  /** Tiles visible outside the player's hand: all discards so far and the dora indicator. */
+interface DecisionBase {
+  table: TableView;
+  /** The player's concealed tiles (including the draw, if any) and melds. */
+  hand: Tile[];
+  melds: Meld[];
+  /** Tiles visible outside the concealed hand, for ukeire. */
   seen: Counts;
-  /** Every seat's discards so far (index 0 = the player). */
-  rivers: Tile[][];
-  /** Per seat, the river index of its riichi declaration, if declared. */
-  riichi: (number | null)[];
-  /** A wait of the player's is in their own discards: no ron. */
-  furiten: boolean;
-  /** Discards that leave the player tenpai, when riichi can be declared with them. */
-  riichiTiles: Tile[];
-  /** Winning tiles the player had to let pass since their last discard, for lack of yaku. */
+  /** Winning tiles the player had to let pass since their last discard. */
   missedRon: MissedRon[];
 }
 
-export type GameState =
-  | { decision: Decision; outcome: null }
-  | { decision: null; outcome: Outcome; rivers: Tile[][]; riichi: (number | null)[]; hand: Tile[] };
+export interface DiscardDecision extends DecisionBase {
+  kind: "discard";
+  /** The tile just drawn, or null right after a pon or chi. */
+  drawn: Tile | null;
+  /** Discards that leave the hand tenpai, when riichi can be declared. */
+  riichiTiles: Tile[];
+  kanOptions: { kind: "ankan" | "kakan"; tile: Tile }[];
+  /** A wait is in the player's own discards: no ron. */
+  furiten: boolean;
+  /** How many of the player's discard decisions came before this one. */
+  index: number;
+}
+
+export interface CallDecision extends DecisionBase {
+  kind: "call";
+  tile: Tile;
+  from: number;
+  options: CallOption[];
+}
+
+export type Decision = DiscardDecision | CallDecision;
+
+export type Outcome =
+  | {
+      kind: "win";
+      winner: number;
+      /** Discarder on ron, null on tsumo. */
+      from: number | null;
+      winTile: Tile;
+      /** Concealed tiles, winning tile included. */
+      closed: Tile[];
+      melds: Meld[];
+      score: HandScore;
+      /** Point changes per seat, riichi sticks included. */
+      payments: number[];
+      /** The player's draws so far. */
+      turn: number;
+      /** Every seat's concealed tiles at the end (the winner's without the winning tile). */
+      hands: Tile[][];
+    }
+  | { kind: "exhausted"; tenpai: boolean[]; payments: number[]; turn: number; hands: Tile[][] };
+
+export type GameState = { decision: Decision; outcome: null; table: TableView } | { decision: null; outcome: Outcome; table: TableView };
+
+export interface ScriptedGame {
+  /** 136 tiles: 4 × 13 dealt (seat by seat), the live wall, then the dead wall. */
+  wall: Tile[];
+  /** The player's efficiency route and how it ends. */
+  parActions: Action[];
+  parOutcome: Outcome;
+}
+
+export type Agent = (decision: Decision) => Action | null;
 
 export interface GameOptions {
   minStartShanten?: number;
   maxStartShanten?: number;
-  /** Earliest round (1-based) the player's route may win on. */
-  minParRound?: number;
+  /** Earliest player turn (1-based) the route may win on. */
+  minParTurn?: number;
   rng?: Rng;
   maxAttempts?: number;
 }
 
-/** Tiles that complete a 13-tile hand. */
-export function waits(hand13: Tile[]): Tile[] {
-  const counts = toCounts(hand13);
+interface Seat {
+  closed: Tile[];
+  melds: Meld[];
+  river: RiverTile[];
+  riichi: boolean;
+  doubleRiichi: boolean;
+  ippatsu: boolean;
+  /** Let a winning tile pass: no ron until this seat's next discard (for good in riichi). */
+  tempFuriten: boolean;
+  riichiFuriten: boolean;
+  discarded: boolean;
+}
+
+/** Tiles that complete a hand (concealed part, `called` melds aside). */
+export function waits(closed: Tile[], called = 0): Tile[] {
+  const counts = toCounts(closed);
   const out: Tile[] = [];
   for (let t = 0; t < TILE_KINDS; t++) {
     if (counts[t] >= COPIES_PER_TILE) continue;
     counts[t]++;
-    if (calculateShanten(counts) === -1) out.push(t);
+    if (calculateShanten(counts, called) === -1) out.push(t);
     counts[t]--;
   }
   return out;
 }
 
-function wins(hand13: Tile[], tile: Tile): boolean {
-  return calculateShanten(toCounts([...hand13, tile])) === -1;
-}
-
-/** Score of a winning hand for a seat; null if the tile doesn't complete it. */
-export function winScore(game: Pick<ScriptedGame, "doraIndicator">, seat: number, hand13: Tile[], tile: Tile, tsumo: boolean, riichi: boolean) {
-  if (!wins(hand13, tile)) return null;
-  return scoreHand([...hand13, tile], { winTile: tile, tsumo, riichi, seatWind: EAST + seat, roundWind: ROUND_WIND, doraIndicator: game.doraIndicator });
-}
-
-function isFuriten(hand13: Tile[], river: Tile[]): boolean {
-  return waits(hand13).some((w) => river.includes(w));
-}
-
-/** Tiles left to draw after `drawn` draws. */
-const wallLeft = (drawn: number) => 4 * GAME_ROUNDS - drawn;
-
-/** Bot discard: the most efficient tile, without the expensive tiebreak. */
-function botDiscard(hand14: Tile[]): Tile {
-  const problem = { hand: sortTiles(hand14.slice(0, 13)), draw: hand14[13] };
-  return representativeDiscard(problem, evaluateHand(hand14, { tiebreak: false }));
-}
-
-function remove(hand: Tile[], tile: Tile): Tile[] {
-  const i = hand.indexOf(tile);
-  if (i === -1) throw new Error(`Tile ${tile} is not in the hand`);
-  return [...hand.slice(0, i), ...hand.slice(i + 1)];
-}
-
-/** Discards that leave a 14-tile hand tenpai. */
-export function tenpaiDiscards(hand14: Tile[]): Tile[] {
-  return [...new Set(hand14)].filter((t) => calculateShanten(toCounts(remove(hand14, t))) === 0);
-}
-
-/** Plays the rivals out on their own, stopping at the first rival win. */
-function scriptRivals(
-  game: Pick<ScriptedGame, "doraIndicator">,
-  hands: Tile[][],
-  draws: Tile[][],
-): { rivals: RivalScript[]; rivalEnd: RivalEnd | null } {
-  const rivals: RivalScript[] = hands.map((h) => ({ hands: [sortTiles(h)], discards: [], riichiAt: null }));
-  for (let round = 0; round < GAME_ROUNDS; round++) {
-    for (let seat = 1; seat <= RIVALS; seat++) {
-      const r = rivals[seat - 1];
-      const hand = r.hands[round];
-      const draw = draws[round][seat];
-      const tsumo = winScore(game, seat, hand, draw, true, r.riichiAt !== null);
-      if (tsumo) return { rivals, rivalEnd: { round, seat, kind: "tsumo", winner: seat, score: tsumo } };
-      const discard = r.riichiAt !== null ? draw : botDiscard([...hand, draw]);
-      const after = sortTiles(remove([...hand, draw], discard));
-      r.discards.push(discard);
-      r.hands.push(after);
-      if (r.riichiAt === null && calculateShanten(toCounts(after)) === 0 && wallLeft(round * 4 + seat + 1) >= 4) r.riichiAt = round;
-      // Ron by the other rivals, in turn order after the discarder.
-      for (let k = 1; k < RIVALS; k++) {
-        const other = ((seat - 1 + k) % RIVALS) + 1;
-        const o = rivals[other - 1];
-        const otherHand = o.hands[o.hands.length - 1];
-        if (isFuriten(otherHand, o.discards)) continue;
-        const ron = winScore(game, other, otherHand, discard, false, o.riichiAt !== null);
-        if (ron && ron.yaku.length > 0) return { rivals, rivalEnd: { round, seat, kind: "ron", winner: other, score: ron } };
-      }
-    }
+function remove(hand: Tile[], tile: Tile, n = 1): Tile[] {
+  const out = [...hand];
+  for (let k = 0; k < n; k++) {
+    const i = out.indexOf(tile);
+    if (i === -1) throw new Error(`Tile ${tile} is not in the hand`);
+    out.splice(i, 1);
   }
-  return { rivals, rivalEnd: null };
+  return out;
 }
 
-/**
- * Replays the game with the player's discards so far (and the round of their
- * riichi, if declared) and returns either the next decision or how it ended.
- */
-export function playGame(game: ScriptedGame, discards: Tile[], riichiAt: number | null = null): GameState {
-  let hand = [...game.start];
-  const rivers: Tile[][] = [[], [], [], []];
-  const riichiMarks = (round: number) => [
-    riichiAt !== null && riichiAt < round ? riichiAt : null,
-    ...game.rivals.map((r) => (r.riichiAt !== null && r.riichiAt < round ? r.riichiAt : null)),
-  ];
-  const end = (outcome: Outcome): GameState => ({ decision: null, outcome, rivers, riichi: riichiMarks(outcome.round + 1), hand: sortTiles(hand) });
+/** Discards that leave a hand (concealed part including the draw) tenpai. */
+export function tenpaiDiscards(closed: Tile[], called = 0): Tile[] {
+  return [...new Set(closed)].filter((t) => calculateShanten(toCounts(remove(closed, t)), called) === 0);
+}
+
+const count = (tiles: Tile[], t: Tile) => tiles.filter((x) => x === t).length;
+const isValueTile = (tile: Tile, seat: number) => tile >= 31 || tile === ROUND_WIND || tile === EAST + seat;
+
+/** The most efficient discard for a concealed hand, as a problem for representativeDiscard. */
+function efficientDiscard(closed: Tile[], called: number, seen: Counts | undefined, tiebreak: boolean): Tile {
+  const problem: Problem = { hand: sortTiles(closed.slice(0, -1)), draw: closed[closed.length - 1] };
+  return representativeDiscard(problem, evaluateHand(closed, { tiebreak, seen, called }));
+}
+
+/** Plays the hand, asking `agent` for each of the player's decisions; stops when it returns null. */
+export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameState {
+  const { wall } = game;
+  const dead = wall.slice(LIVE_END);
+  const seats: Seat[] = [0, 1, 2, 3].map((s) => ({
+    closed: wall.slice(s * 13, s * 13 + 13),
+    melds: [],
+    river: [],
+    riichi: false,
+    doubleRiichi: false,
+    ippatsu: false,
+    tempFuriten: false,
+    riichiFuriten: false,
+    discarded: false,
+  }));
+  const points = [START_POINTS, START_POINTS, START_POINTS, START_POINTS];
+  let live = LIVE_START;
+  let liveEnd = LIVE_END;
+  let kans = 0;
+  let sticks = 0;
+  let anyCall = false;
+  let playerTurns = 0;
+  let playerDiscards = 0;
   let missedRon: MissedRon[] = [];
-  let tempFuriten = false;
 
-  for (let round = 0; round < GAME_ROUNDS; round++) {
-    const inRiichi = riichiAt !== null && riichiAt < round;
-    const draw = game.draws[round][0];
-    const tsumo = winScore(game, 0, hand, draw, true, inRiichi);
-    if (tsumo) {
-      hand = [...hand, draw];
-      return end({ kind: "tsumo", round, score: tsumo });
+  const doraIndicators = () => dead.slice(0, 1 + kans);
+  const table = (): TableView => ({
+    seats: seats.map((s) => ({ river: s.river.map((r) => ({ ...r })), melds: s.melds.map((m) => ({ ...m })), riichi: s.riichi })),
+    doraIndicators: doraIndicators(),
+    wallLeft: liveEnd - live,
+    sticks,
+    points: [...points],
+  });
+  /** Every tile face up on the table: discards, melds and dora indicators. */
+  const seenOnTable = (): Counts => {
+    const tiles: Tile[] = [...doraIndicators()];
+    for (const s of seats) {
+      for (const r of s.river) if (!r.called) tiles.push(r.tile);
+      for (const m of s.melds) tiles.push(...meldTiles(m));
     }
+    return toCounts(tiles);
+  };
+  const furitenOf = (s: Seat) => waits(s.closed, s.melds.length).some((w) => s.river.some((r) => r.tile === w));
 
-    let discard: Tile;
-    if (inRiichi) {
-      discard = draw;
-    } else if (round >= discards.length) {
-      const hand14 = [...hand, draw];
-      const canRiichi = riichiAt === null && wallLeft(round * 4 + 1) >= 4;
-      return {
-        decision: {
-          round,
-          problem: { hand: sortTiles(hand), draw },
-          seen: toCounts([...rivers.flat(), game.doraIndicator]),
-          rivers,
-          riichi: riichiMarks(round),
-          furiten: isFuriten(hand, rivers[0]),
-          riichiTiles: canRiichi ? tenpaiDiscards(hand14) : [],
-          missedRon,
-        },
-        outcome: null,
-      };
+  const scoreFor = (seat: number, closed: Tile[], winTile: Tile, tsumo: boolean, flags: { haitei?: boolean; houtei?: boolean; rinshan?: boolean; chankan?: boolean }) => {
+    const s = seats[seat];
+    const firstDraw = tsumo && !s.discarded && !anyCall;
+    return scoreHand(
+      closed,
+      {
+        winTile,
+        tsumo,
+        riichi: s.riichi,
+        doubleRiichi: s.doubleRiichi,
+        ippatsu: s.ippatsu,
+        ...flags,
+        tenhou: firstDraw && seat === DEALER,
+        chiihou: firstDraw && seat !== DEALER,
+        seatWind: EAST + seat,
+        roundWind: ROUND_WIND,
+        doraIndicators: doraIndicators(),
+        uraIndicators: dead.slice(5, 5 + 1 + kans),
+      },
+      s.melds,
+    );
+  };
+
+  const win = (winner: number, from: number | null, winTile: Tile, closed: Tile[], score: HandScore): GameState => {
+    const pay = payments(score.base, winner, from, DEALER);
+    pay[winner] += sticks * 1000;
+    return {
+      decision: null,
+      outcome: {
+        kind: "win",
+        winner,
+        from,
+        winTile,
+        closed: sortTiles(closed),
+        melds: seats[winner].melds,
+        score,
+        payments: pay,
+        turn: playerTurns,
+        hands: seats.map((x, i) => sortTiles(i === winner ? remove(closed, winTile) : x.closed)),
+      },
+      table: table(),
+    };
+  };
+
+  const callMeld = (caller: number, from: number, tile: Tile, option: CallOption) => {
+    const s = seats[caller];
+    seats[from].river[seats[from].river.length - 1].called = true;
+    anyCall = true;
+    for (const x of seats) x.ippatsu = false;
+    if (option.type === "chi") {
+      for (const t of option.tiles) s.closed = remove(s.closed, t);
+      s.melds.push({ kind: "chi", tile: Math.min(tile, ...option.tiles), from });
     } else {
-      discard = discards[round];
+      s.closed = remove(s.closed, tile, option.type === "pon" ? 2 : 3);
+      s.melds.push({ kind: option.type, tile, from });
+      if (option.type === "minkan") kans++;
     }
-    hand = remove([...hand, draw], discard);
-    rivers[0].push(discard);
-    missedRon = [];
-    tempFuriten = false;
-    const playerRiichi = riichiAt !== null && riichiAt <= round;
+  };
 
-    for (let seat = 1; seat <= RIVALS; seat++) {
-      const r = game.rivals[seat - 1];
-      const rivalHand = r.hands[round];
-      if (!rivalHand || isFuriten(rivalHand, r.discards.slice(0, round))) continue;
-      const ron = winScore(game, seat, rivalHand, discard, false, r.riichiAt !== null && r.riichiAt < round);
-      if (ron && ron.yaku.length > 0) return end({ kind: "dealt-in", round, winner: seat, score: ron });
+  /** A discard by `seat`. Returns the ron that ends the hand, if any. */
+  const discard = (seat: number, tile: Tile, riichi: boolean): GameState | null => {
+    const s = seats[seat];
+    s.closed = remove(s.closed, tile);
+    s.river.push({ tile, riichi, called: false });
+    if (riichi) {
+      s.riichi = true;
+      s.doubleRiichi = !s.discarded && !anyCall;
+      s.ippatsu = true;
+      points[seat] -= 1000;
+      sticks++;
+    } else {
+      s.ippatsu = false;
     }
-    for (let seat = 1; seat <= RIVALS; seat++) {
-      const re = game.rivalEnd;
-      if (re && re.round === round && re.seat === seat && re.kind === "tsumo") return end({ kind: "rival-tsumo", round, winner: seat, score: re.score });
-      const rivalDiscard = game.rivals[seat - 1].discards[round];
-      rivers[seat].push(rivalDiscard);
-      const ron = winScore(game, 0, hand, rivalDiscard, false, playerRiichi);
-      if (ron && !tempFuriten && !isFuriten(hand, rivers[0])) {
-        if (ron.yaku.length > 0) return end({ kind: "ron", round, from: seat, score: ron });
-        // No yaku: the tile has to pass, and passing a winning tile means no ron until your next discard.
-        missedRon.push({ tile: rivalDiscard, from: seat });
-        tempFuriten = true;
+    s.discarded = true;
+    s.tempFuriten = false;
+    if (seat === 0) missedRon = [];
+    const houtei = live >= liveEnd;
+    for (let k = 1; k < 4; k++) {
+      const r = (seat + k) % 4;
+      const o = seats[r];
+      const closed = [...o.closed, tile];
+      if (calculateShanten(toCounts(closed), o.melds.length) !== -1) continue;
+      const furiten = furitenOf(o) || o.tempFuriten || o.riichiFuriten;
+      const score = scoreFor(r, closed, tile, false, { houtei });
+      if (!furiten && score && score.yaku.length > 0) return win(r, seat, tile, closed, score);
+      if (!furiten && r === 0) missedRon.push({ tile, from: seat });
+      o.tempFuriten = true;
+      if (o.riichi) o.riichiFuriten = true;
+    }
+    return null;
+  };
+
+  let seat = DEALER;
+  let mode: "draw" | "rinshan" | "afterCall" = "draw";
+  for (;;) {
+    const s = seats[seat];
+    let drawn: Tile | null = null;
+    if (mode === "draw") {
+      if (live >= liveEnd) break;
+      drawn = wall[live++];
+    } else if (mode === "rinshan") {
+      drawn = dead[10 + kans - 1];
+      liveEnd--; // the dead wall is topped up from the end of the live wall
+    }
+    if (drawn !== null) {
+      s.closed.push(drawn);
+      if (seat === 0) playerTurns++;
+      if (calculateShanten(toCounts(s.closed), s.melds.length) === -1) {
+        const score = scoreFor(seat, s.closed, drawn, true, { haitei: mode === "draw" && live >= liveEnd, rinshan: mode === "rinshan" });
+        if (score && score.yaku.length > 0) return win(seat, null, drawn, s.closed, score);
       }
-      if (re && re.round === round && re.seat === seat) return end({ kind: "rival-ron", round, winner: re.winner, from: seat, score: re.score });
     }
+
+    // The seat's action: a discard, or a kan (then it draws again).
+    let tile: Tile;
+    let riichi = false;
+    if (s.riichi && drawn !== null) {
+      tile = drawn;
+    } else if (seat === 0) {
+      const closedHand = isClosedHand(s.melds);
+      const canKan = drawn !== null && kans < 4 && live < liveEnd;
+      const decision: DiscardDecision = {
+        kind: "discard",
+        table: table(),
+        hand: [...s.closed],
+        melds: s.melds.map((m) => ({ ...m })),
+        seen: seenOnTable(),
+        missedRon: [...missedRon],
+        drawn,
+        riichiTiles: closedHand && liveEnd - live >= 4 ? tenpaiDiscards(s.closed, s.melds.length) : [],
+        kanOptions: canKan
+          ? [
+              ...[...new Set(s.closed)].filter((t) => count(s.closed, t) === 4).map((t) => ({ kind: "ankan" as const, tile: t })),
+              ...s.melds.filter((m) => m.kind === "pon" && s.closed.includes(m.tile)).map((m) => ({ kind: "kakan" as const, tile: m.tile })),
+            ]
+          : [],
+        furiten: drawn !== null && furitenOf({ ...s, closed: remove(s.closed, drawn) }),
+        index: playerDiscards,
+      };
+      const action = agent(decision);
+      if (!action) return { decision, outcome: null, table: decision.table };
+      if (action.type === "kan") {
+        if (!decision.kanOptions.some((k) => k.kind === action.kind && k.tile === action.tile)) throw new Error("Invalid kan");
+        anyCall = true;
+        for (const x of seats) x.ippatsu = false;
+        if (action.kind === "ankan") {
+          s.closed = remove(s.closed, action.tile, 4);
+          s.melds.push({ kind: "ankan", tile: action.tile, from: null });
+        } else {
+          s.closed = remove(s.closed, action.tile);
+          const m = s.melds.find((x) => x.kind === "pon" && x.tile === action.tile)!;
+          m.kind = "kakan";
+          // Chankan: a bot waiting on that tile can rob the kan.
+          for (let k = 1; k < 4; k++) {
+            const o = seats[k];
+            const closed = [...o.closed, action.tile];
+            if (calculateShanten(toCounts(closed), o.melds.length) !== -1 || furitenOf(o) || o.tempFuriten || o.riichiFuriten) continue;
+            const score = scoreFor(k, closed, action.tile, false, { chankan: true });
+            if (score && score.yaku.length > 0) return win(k, 0, action.tile, closed, score);
+          }
+        }
+        kans++;
+        mode = "rinshan";
+        continue;
+      }
+      if (action.type !== "discard" || !s.closed.includes(action.tile)) throw new Error("Invalid discard");
+      if (action.riichi && !decision.riichiTiles.includes(action.tile)) throw new Error("Invalid riichi");
+      tile = action.tile;
+      riichi = !!action.riichi;
+      playerDiscards++;
+    } else {
+      tile = efficientDiscard(s.closed, s.melds.length, undefined, false);
+      riichi =
+        s.melds.length === 0 &&
+        liveEnd - live >= 4 &&
+        calculateShanten(toCounts(remove(s.closed, tile)), 0) === 0;
+    }
+
+    const ron = discard(seat, tile, riichi);
+    if (ron) return ron;
+
+    // Calls on the discard: a bot's value pon first, then the player's options.
+    let next = (seat + 1) % 4;
+    mode = "draw";
+    if (live < liveEnd) {
+      let caller: { seat: number; option: CallOption } | null = null;
+      for (let k = 1; k < 4 && !caller; k++) {
+        const r = (seat + k) % 4;
+        const o = seats[r];
+        if (r !== 0 && !o.riichi && count(o.closed, tile) >= 2 && isValueTile(tile, r)) caller = { seat: r, option: { type: "pon" } };
+      }
+      const p = seats[0];
+      if (!caller && seat !== 0 && !p.riichi) {
+        const options: CallOption[] = [];
+        if (count(p.closed, tile) >= 2) options.push({ type: "pon" });
+        if (count(p.closed, tile) >= 3 && kans < 4) options.push({ type: "minkan" });
+        if (seat === 3 && !isHonor(tile)) {
+          const r = tile % 9;
+          const has = (d: number) => r + d >= 0 && r + d <= 8 && p.closed.includes(tile + d);
+          for (const [a, b] of [
+            [-2, -1],
+            [-1, 1],
+            [1, 2],
+          ]) {
+            if (has(a) && has(b)) options.push({ type: "chi", tiles: [tile + a, tile + b] });
+          }
+        }
+        if (options.length > 0) {
+          const decision: CallDecision = {
+            kind: "call",
+            table: table(),
+            hand: [...p.closed],
+            melds: p.melds.map((m) => ({ ...m })),
+            seen: seenOnTable(),
+            missedRon: [...missedRon],
+            tile,
+            from: seat,
+            options,
+          };
+          const action = agent(decision);
+          if (!action) return { decision, outcome: null, table: decision.table };
+          if (action.type !== "call") throw new Error("Expected a call decision");
+          if (action.option) caller = { seat: 0, option: action.option };
+        }
+      }
+      if (caller) {
+        callMeld(caller.seat, seat, tile, caller.option);
+        next = caller.seat;
+        mode = caller.option.type === "minkan" ? "rinshan" : "afterCall";
+        if (caller.option.type === "minkan") kans++;
+      }
+    }
+    seat = next;
   }
-  return end({ kind: "exhausted", round: GAME_ROUNDS - 1 });
+
+  // Exhaustive draw: noten payments, 3000 split between the tenpai and noten seats.
+  const tenpai = seats.map((s) => calculateShanten(toCounts(s.closed), s.melds.length) === 0);
+  const n = tenpai.filter(Boolean).length;
+  const pay = tenpai.map((t) => (n === 0 || n === 4 ? 0 : t ? 3000 / n : -3000 / (4 - n)));
+  return {
+    decision: null,
+    outcome: { kind: "exhausted", tenpai, payments: pay, turn: playerTurns, hands: seats.map((x) => sortTiles(x.closed)) },
+    table: table(),
+  };
+}
+
+/** What a ron on `tile` would be worth to the player with this concealed hand and melds (null: not a win). */
+export function playerRonScore(closed: Tile[], melds: Meld[], tile: Tile, riichi: boolean, doraIndicators: Tile[]): HandScore | null {
+  if (calculateShanten(toCounts([...closed, tile]), melds.length) !== -1) return null;
+  return scoreHand([...closed, tile], { winTile: tile, tsumo: false, riichi, seatWind: EAST, roundWind: ROUND_WIND, doraIndicators }, melds);
+}
+
+/** Replays the player's actions so far: the next decision, or how the hand ended. */
+export function playGame(game: Pick<ScriptedGame, "wall">, actions: Action[]): GameState {
+  let i = 0;
+  return simulate(game, () => (i < actions.length ? actions[i++] : null));
+}
+
+/** The player's efficiency agent: optimal discard (all visible tiles counted), riichi on tenpai, no calls or kans. */
+export function optimalAgent(tiebreak = true): Agent {
+  return (d) => {
+    if (d.kind === "call") return { type: "call", option: null };
+    const tile = efficientDiscard(d.hand, d.melds.length, d.seen, tiebreak);
+    return { type: "discard", tile, riichi: d.riichiTiles.includes(tile) };
+  };
+}
+
+/** Plays the efficiency route to the end, recording its actions. */
+export function playOptimally(game: Pick<ScriptedGame, "wall">, tiebreak = true): { actions: Action[]; outcome: Outcome } {
+  const actions: Action[] = [];
+  const agent = optimalAgent(tiebreak);
+  const state = simulate(game, (d) => {
+    const a = agent(d)!;
+    actions.push(a);
+    return a;
+  });
+  return { actions, outcome: state.outcome! };
 }
 
 export function playerWon(outcome: Outcome): boolean {
-  return outcome.kind === "tsumo" || outcome.kind === "ron";
+  return outcome.kind === "win" && outcome.winner === 0;
 }
 
-/** The optimal discard at a decision, counting every visible tile. */
-export function optimalDiscard(decision: Decision, tiebreak = false): Tile {
-  const tiles = [...decision.problem.hand, decision.problem.draw];
-  return representativeDiscard(decision.problem, evaluateHand(tiles, { tiebreak, seen: decision.seen }));
-}
-
-/**
- * Plays the player's efficiency route to the end, declaring riichi on reaching
- * tenpai. With the tiebreak (as the player's discards are graded) the route is
- * a right answer every turn; without it, it's much cheaper.
- */
-export function playOptimally(game: ScriptedGame, tiebreak = true): { discards: Tile[]; riichiAt: number | null; outcome: Outcome } {
-  const discards: Tile[] = [];
-  let riichiAt: number | null = null;
-  for (;;) {
-    const state = playGame(game, discards, riichiAt);
-    if (state.outcome) return { discards, riichiAt, outcome: state.outcome };
-    const discard = optimalDiscard(state.decision, tiebreak);
-    if (state.decision.riichiTiles.includes(discard)) riichiAt = state.decision.round;
-    discards.push(discard);
-  }
-}
-
-/** Deals a wall on which the player's efficiency route wins before any rival. */
+/** Deals a wall on which the player's efficiency route wins the hand. */
 export function generateGame(options: GameOptions = {}): ScriptedGame {
-  const { minStartShanten = 2, maxStartShanten = 3, minParRound = 5, rng = Math.random, maxAttempts = 5_000 } = options;
+  const { minStartShanten = 2, maxStartShanten = 3, minParTurn = 5, rng = Math.random, maxAttempts = 5_000 } = options;
+  const wins = (o: Outcome) => playerWon(o) && o.turn >= minParTurn;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const tiles = drawTiles(4 * 13 + 4 * GAME_ROUNDS + 1, rng);
-    const start = sortTiles(tiles.slice(0, 13));
-    const shanten = calculateShanten(toCounts(start));
+    const wall = drawTiles(136, rng);
+    const shanten = calculateShanten(toCounts(wall.slice(0, 13)));
     if (shanten < minStartShanten || shanten > maxStartShanten) continue;
-    const rivalHands = [1, 2, 3].map((s) => tiles.slice(s * 13, s * 13 + 13));
-    const draws = Array.from({ length: GAME_ROUNDS }, (_, r) => tiles.slice(52 + r * 4, 56 + r * 4));
-    const doraIndicator = tiles[tiles.length - 1];
-    const { rivals, rivalEnd } = scriptRivals({ doraIndicator }, rivalHands, draws);
-    // Cheap reject: the rivals finish before the player could have won.
-    if (rivalEnd && rivalEnd.round + 1 < minParRound) continue;
-    const game: ScriptedGame = {
-      start,
-      draws,
-      doraIndicator,
-      rivals,
-      rivalEnd,
-      parDiscards: [],
-      parRiichi: null,
-      parOutcome: { kind: "exhausted", round: 0 },
-    };
     // Filter with the cheap route first; only walls it wins get the exact one.
-    const wins = (o: Outcome) => playerWon(o) && o.round + 1 >= minParRound;
-    if (!wins(playOptimally(game, false).outcome)) continue;
-    const par = playOptimally(game);
+    if (!wins(playOptimally({ wall }, false).outcome)) continue;
+    const par = playOptimally({ wall });
     if (!wins(par.outcome)) continue;
-    return { ...game, parDiscards: par.discards, parRiichi: par.riichiAt, parOutcome: par.outcome };
+    return { wall, parActions: par.actions, parOutcome: par.outcome };
   }
   throw new Error("Could not deal a winnable game");
 }

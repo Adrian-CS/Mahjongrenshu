@@ -111,30 +111,36 @@ Build command `npm run build`, output directory `out` (o
 - **Repetir mis fallos:** las manos exactas que has fallado (de cualquier modo)
   vuelven hasta que las aciertas; entonces se marcan `mastered` en D1. Necesita
   conexión.
-- **Partida contra 3 rivales:** una mano completa (ronda Este, tú eres el
-  Este) como en una partida real pero con el muro fijado de antemano. Tú y
-  tres bots robáis y descartáis por turnos durante 17 rondas; tras cada
-  descarte tuyo ves la corrección y la explicación.
+- **Partida contra 3 rivales:** una mano completa de riichi mahjong (ronda
+  Este; tú eres el Este y repartes) con el muro fijado de antemano. Tras cada
+  descarte tuyo ves la corrección y la explicación, como en el modo normal.
   - **Ukeire:** descuenta siempre todos los tiles a la vista: tu mano, los
-    cuatro ríos y el indicador de dora (`evaluateHand(hand, { seen })`).
-  - **Yaku:** para ganar hace falta yaku (`src/lib/mahjong/yaku.ts`: todos los
-    yaku de mano cerrada y los yakuman, más riichi y menzen tsumo; dora aparte).
-    Un tsumo cerrado siempre tiene menzen tsumo; el ron necesita riichi o un
-    yaku en la mano. Si dejas pasar un tile ganador por no tener yaku, quedas
-    en furiten hasta tu próximo descarte. En tenpai ves cada espera y el yaku
-    que daría por ron.
-  - **Riichi:** puedes declararlo cuando un descarte te deja tenpai (y quedan 4
-    o más tiles); a partir de ahí robas y descartas solo. Los bots juegan
-    eficiencia pura, declaran riichi en cuanto llegan a tenpai y ganan por
-    tsumo o ron (también con tu descarte).
-  - **Guion:** los bots no reaccionan a ti, así que su partida se precalcula, y
-    solo se aceptan muros en los que tu ruta de eficiencia (con riichi al
-    llegar a tenpai) gana antes que ningún rival (`generateGame` en
-    `src/lib/mahjong/game.ts`, en el web worker). Al final ves el resultado
-    con sus yaku y han junto a la ruta óptima del mismo muro.
-  - Sin llamadas ni puntos (solo han). No modela ippatsu, haitei/houtei,
-    rinshan, chankan, doble riichi ni ura dora. La dificultad elige el shanten
-    de tu mano repartida. No cuenta para marcador ni estadísticas.
+    cuatro ríos, los grupos cantados y los indicadores de dora
+    (`evaluateHand(hand, { seen, called })`; el motor de shanten admite manos
+    con grupos cantados).
+  - **Reglas** (`src/lib/mahjong/game.ts`): muro de 136 con 70 tiles vivos y
+    muro muerto de 14 (dora, ura dora y tiles de reemplazo). Pon, chi, kan
+    abierto, cerrado y añadido; riichi; furiten permanente, temporal y de
+    riichi; hace falta yaku para ganar; dora de kan y ura dora; puntos con fu
+    y han, palitos de riichi y pagos por noten al agotarse el muro.
+  - **Yaku** (`src/lib/mahjong/yaku.ts`): todos los de la lista estándar y los
+    yakuman (salvo nagashi mangan), con la reducción de han en manos abiertas
+    y kuitan; también ippatsu, doble riichi, haitei, houtei, rinshan, chankan,
+    tenhou y chiihou. Puntos: fu redondeado, mangan, haneman, baiman,
+    sanbaiman, yakuman y kazoe yakuman.
+  - **Rivales:** bots deterministas que juegan eficiencia, hacen pon de dragones
+    y de sus vientos de valor (así tienen yaku), y si no van cerrados y
+    declaran riichi al llegar a tenpai. Como no hay azar, la mano es una
+    función del muro y de tus decisiones, y se reproduce desde el principio en
+    cada paso; tus llamadas cambian el orden de los robos y, con él, la mano.
+  - **Guion:** solo se aceptan muros en los que tu ruta de eficiencia (el
+    descarte óptimo cada turno, riichi al llegar a tenpai, sin llamadas) gana
+    la mano. El reparto se hace en el web worker. Al final ves el resultado
+    con yaku, han, fu y puntos, tus decisiones y la ruta óptima.
+  - No modela: abortos (cuatro vientos, cuatro kanes de varios jugadores…),
+    nagashi mangan, ron múltiple (gana el primero en orden), restricción de
+    kuikae, akadora ni honba. La dificultad elige el shanten de tu mano
+    repartida. No cuenta para marcador ni estadísticas.
 - **Analizar mi mano:** monta una mano de una partida real (paleta de tiles o
   notación pegada) y ve el mejor descarte, la tabla y la explicación de
   cualquier corte.

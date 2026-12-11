@@ -83,7 +83,8 @@ function pairsReading(counts: number[]): Block[] {
   return blocks;
 }
 
-export function explain(problem: Problem, evaluation: HandEvaluation, chosenTile: Tile): Explanation {
+/** `called`: melds the player has called (pon, chi, kan), which are outside `problem`. */
+export function explain(problem: Problem, evaluation: HandEvaluation, chosenTile: Tile, called = 0): Explanation {
   const tiles = problemTiles(problem);
   const counts = toCounts(tiles);
   const correct = evaluation.bestDiscards.includes(chosenTile);
@@ -94,7 +95,7 @@ export function explain(problem: Problem, evaluation: HandEvaluation, chosenTile
 
   const after = [...counts];
   after[optimalTile]--;
-  const std = standardShanten(after);
+  const std = standardShanten(after, called);
   const form: HandForm =
     std <= optimal.shanten ? "standard" : chiitoitsuShanten(after) === optimal.shanten ? "chiitoitsu" : "kokushi";
   const reading = form === "chiitoitsu" ? pairsReading(after) : readHand(after).blocks;
@@ -167,9 +168,12 @@ export function explain(problem: Problem, evaluation: HandEvaluation, chosenTile
     const partials = reading14.blocks.filter((b) => ["toitsu", "ryanmen", "penchan", "kanchan"].includes(b.kind)).length;
     const blocks = reading14.melds + partials;
     const optBlock = blockOf(optimalTile, reading14.blocks);
-    if (blocks > 5 && optBlock && optBlock.kind !== "floating") {
+    const room = 5 - called;
+    if (blocks > room && optBlock && optBlock.kind !== "floating") {
       points.push(
-        `Tienes ${blocks} bloques (grupos, parejas y esperas) y una mano solo usa 5: cuatro grupos y la pareja. Sobra uno, y se corta el más débil: ${BLOCK_TEXT[optBlock.kind]}.`,
+        called > 0
+          ? `Tienes ${blocks} bloques en la mano y, con ${called} ${called === 1 ? "grupo cantado" : "grupos cantados"}, solo te faltan ${room} (grupos y la pareja). Sobra uno, y se corta el más débil: ${BLOCK_TEXT[optBlock.kind]}.`
+          : `Tienes ${blocks} bloques (grupos, parejas y esperas) y una mano solo usa 5: cuatro grupos y la pareja. Sobra uno, y se corta el más débil: ${BLOCK_TEXT[optBlock.kind]}.`,
       );
     }
     points.push(PRINCIPLE[shape](tileName(optimalTile)));
