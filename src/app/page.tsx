@@ -33,7 +33,7 @@ export default function Home() {
             <option value="mistakes">Repetir mis fallos</option>
             <option value="lessons">Lecciones</option>
             <option value="timed">Contrarreloj</option>
-            <option value="game">Partida (hasta tsumo)</option>
+            <option value="game">Partida contra 3 rivales</option>
             <option value="analyze">Analizar mi mano</option>
           </select>
           {game.mode === "lessons" ? (
