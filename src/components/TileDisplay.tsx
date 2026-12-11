@@ -11,9 +11,13 @@ const SIZES = {
   md: "w-10 sm:w-12 short:w-[8dvh]!",
   // Shares the row width with its siblings; used for the 14-tile hand.
   fluid: "min-w-0 flex-1 max-w-14 short:max-w-[12dvh]",
+  /** River tiles on the board: one board unit wide. */
+  board: "w-[var(--tw)]",
+  /** Fills its wrapper (dora, rivals' melds on the board). */
+  fill: "w-full",
 } as const;
 
-const DEPTH: Record<keyof typeof SIZES, string> = { xs: "tile-flat", sm: "tile-flat", md: "", fluid: "tile-lg" };
+const DEPTH: Record<keyof typeof SIZES, string> = { xs: "tile-flat", sm: "tile-flat", md: "", fluid: "tile-lg", board: "tile-flat", fill: "tile-flat" };
 
 export type TileState = "idle" | "chosen" | "best" | "chosen-best" | "dimmed" | "miss";
 

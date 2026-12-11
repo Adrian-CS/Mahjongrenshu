@@ -85,6 +85,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
   const [length, setLength] = useState<MatchLength>("east");
   const [level, setLevel] = useState<BotLevel>("normal");
   const [hints, setHints] = useState(false);
+  const [showBest, setShowBest] = useState(false);
   const [armed, setArmed] = useState(false);
   const [hint, setHint] = useState<Hint | null>(null);
 
@@ -93,6 +94,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     /* eslint-disable react-hooks/set-state-in-effect */
     setSaved(load());
     setHints(localStorage.getItem(`${STORAGE_KEY}:hints`) === "1");
+    setShowBest(localStorage.getItem(`${STORAGE_KEY}:best`) === "1");
     setReady(true);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
@@ -103,10 +105,11 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
       if (saved) localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
       else localStorage.removeItem(STORAGE_KEY);
       localStorage.setItem(`${STORAGE_KEY}:hints`, hints ? "1" : "0");
+      localStorage.setItem(`${STORAGE_KEY}:best`, showBest ? "1" : "0");
     } catch {
       // Storage unavailable: the match is just not remembered.
     }
-  }, [saved, hints, ready]);
+  }, [saved, hints, showBest, ready]);
 
   const view = useMemo(() => {
     if (!saved) return null;
@@ -162,6 +165,10 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
           <input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} className="size-4 accent-[var(--accent)]" />
           Ayudas: avisarme cuando un descarte no es el más eficiente
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showBest} onChange={(e) => setShowBest(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+          Resaltar en dorado el mejor descarte (por eficiencia) antes de cortar
+        </label>
         <button
           type="button"
           autoFocus
@@ -213,7 +220,11 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
       <span className="text-xs text-muted short:hidden">
         {match.config.length === "east" ? "東風戦" : "半荘戦"} · rivales {match.config.botLevel === "easy" ? "fáciles" : "normales"}
       </span>
-      <label className="ml-auto flex items-center gap-1.5 text-xs">
+      <label className="ml-auto flex items-center gap-1.5 text-xs" title="Resaltar el mejor descarte por eficiencia">
+        <input type="checkbox" checked={showBest} onChange={(e) => setShowBest(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+        Mejor corte
+      </label>
+      <label className="flex items-center gap-1.5 text-xs" title="Avisar cuando un descarte no es el más eficiente">
         <input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} className="size-4 accent-[var(--accent)]" />
         Ayudas
       </label>
@@ -348,13 +359,12 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
   }
 
   const d = state.decision!;
-  const header = (
-    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted">
-      <span className="font-serif text-lg tracking-widest text-white short:hidden">{label}</span>
-      <span className="short:hidden">eres {myWind}</span>
-      {d.kind === "discard" && d.furiten && <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>}
-    </div>
-  );
+  const header =
+    d.kind === "discard" && d.furiten ? (
+      <p className="text-center text-sm">
+        <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>
+      </p>
+    ) : null;
   const missed =
     d.missedRon.length > 0 ? (
       <p className="rounded-xl bg-ng-bg px-3 py-2 text-sm text-ng">
@@ -368,11 +378,13 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
   if (d.kind === "call") {
     return (
       <section className="w-full space-y-4">
-        {topBar}
+        <div className="side-bar">{topBar}</div>
         <div className="table-rim w-full">
           <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-2">
-            {header}
-            {missed}
+            <div className="side-note space-y-2 empty:hidden">
+              {header}
+              {missed}
+            </div>
             <Table table={d.table} results={results} label={label} />
             <div className="hand-bar space-y-3">
             <HandTiles closed={d.hand} melds={d.melds} />
@@ -423,29 +435,34 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     act({ type: "discard", tile, riichi: armed }, [...saved.results, correct]);
   };
   const riverTiles = d.table.seats[0].river.map((r) => r.tile);
+  // While choosing the riichi discard, only tiles that keep tenpai count.
+  const pool = armed ? evaluation.options.filter((o) => d.riichiTiles.includes(o.discard)) : evaluation.options;
+  const suggested = showBest && pool.length > 0 ? pool.filter((o) => isSameValue(o, pool[0])).map((o) => o.discard) : [];
 
   return (
     <section className="w-full space-y-4">
-      {topBar}
+      <div className="side-bar">{topBar}</div>
       <div className="table-rim w-full">
         <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-1">
-          {header}
-          {missed}
+          <div className="side-note space-y-2 empty:hidden">
+            {header}
+            {missed}
+            {d.forbidden.length > 0 && (
+              <p className="text-center text-sm text-felt-muted">Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.</p>
+            )}
+            {d.drawn !== null && (
+              <WaitsInfo
+                hand={problem.hand}
+                melds={d.melds}
+                river={riverTiles}
+                riichi={d.table.seats[0].riichi}
+                dora={d.table.doraIndicators}
+                seatWind={seatWindOf(0, round.dealer)}
+                roundWind={round.roundWind}
+              />
+            )}
+          </div>
           <Table table={d.table} results={results} label={label} />
-          {d.forbidden.length > 0 && (
-            <p className="text-center text-sm text-felt-muted">Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.</p>
-          )}
-          {d.drawn !== null && (
-            <WaitsInfo
-              hand={problem.hand}
-              melds={d.melds}
-              river={riverTiles}
-              riichi={d.table.seats[0].riichi}
-              dora={d.table.doraIndicators}
-              seatWind={seatWindOf(0, round.dealer)}
-              roundWind={round.roundWind}
-            />
-          )}
           <div className="hand-bar space-y-3">
           <div className="flex items-end gap-2 short:min-w-0 short:flex-1">
             <div className="min-w-0 flex-1">
@@ -457,6 +474,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
                 onDiscard={discard}
                 separateDraw={d.drawn !== null}
                 disabledTiles={d.forbidden}
+                suggested={suggested}
               />
             </div>
             <MeldRow melds={d.melds} size="md" />

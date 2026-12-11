@@ -424,6 +424,10 @@ body {
 .hand-bar-spacer {
   display: none;
 }
+/* The square board: as wide as fits, and in landscape as tall as the space above the hand bar. */
+.board-wrap {
+  width: min(100%, 36rem);
+}
 @media (orientation: landscape) and (max-height: 500px) {
   .hand-bar {
     position: fixed;
@@ -451,6 +455,39 @@ body {
   .hand-bar-spacer {
     display: block;
     height: 26dvh;
+  }
+  .board-wrap {
+    width: min(100%, calc(100dvh - 5.75rem));
+  }
+  /* Notices (furiten, missed ron, kuikae, waits) go right of the board. */
+  .side-note {
+    position: fixed;
+    top: max(0.5rem, env(safe-area-inset-top));
+    right: max(0.75rem, env(safe-area-inset-right));
+    z-index: 10;
+    width: 11rem;
+    max-height: calc(100dvh - 18dvh - 2.5rem);
+    overflow-y: auto;
+    font-size: 0.7rem;
+  }
+  .side-note * {
+    font-size: inherit;
+  }
+  /* While playing, the match controls stack in the empty felt left of the board. */
+  .side-bar {
+    position: fixed;
+    top: max(0.5rem, env(safe-area-inset-top));
+    left: max(0.75rem, env(safe-area-inset-left));
+    z-index: 10;
+    width: 10.5rem;
+  }
+  .side-bar > div {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+  }
+  .side-bar label {
+    margin-left: 0;
   }
   .table-rim {
     padding: 0.25rem;
