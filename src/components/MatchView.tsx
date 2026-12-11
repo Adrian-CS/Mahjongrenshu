@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   Action,
   BotLevel,
@@ -79,7 +79,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
  * against three bots, random walls, everything saved on the device. The
  * optional hints say when a discard wasn't the most efficient one.
  */
-export function MatchView() {
+export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
   const [saved, setSaved] = useState<SavedMatch | null>(null);
   const [ready, setReady] = useState(false);
   const [length, setLength] = useState<MatchLength>("east");
@@ -200,7 +200,8 @@ export function MatchView() {
     </button>
   );
   const topBar = (
-    <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+    <div className="flex w-full flex-wrap items-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:text-xs">
+      {modeSwitch}
       <span className="chip font-serif">
         {label}
         {hand.honba > 0 && ` ${hand.honba}本場`}
@@ -209,7 +210,7 @@ export function MatchView() {
         Eres <b className="font-serif text-accent">{myWind}</b>
         {round.dealer === 0 && " · dealer"}
       </span>
-      <span className="text-xs text-muted">
+      <span className="text-xs text-muted short:hidden">
         {match.config.length === "east" ? "東風戦" : "半荘戦"} · rivales {match.config.botLevel === "easy" ? "fáciles" : "normales"}
       </span>
       <label className="ml-auto flex items-center gap-1.5 text-xs">
@@ -349,8 +350,8 @@ export function MatchView() {
   const d = state.decision!;
   const header = (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted">
-      <span className="font-serif text-lg tracking-widest text-white">{label}</span>
-      <span>eres {myWind}</span>
+      <span className="font-serif text-lg tracking-widest text-white short:hidden">{label}</span>
+      <span className="short:hidden">eres {myWind}</span>
       {d.kind === "discard" && d.furiten && <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>}
     </div>
   );
@@ -369,12 +370,13 @@ export function MatchView() {
       <section className="w-full space-y-4">
         {topBar}
         <div className="table-rim w-full">
-          <div className="felt space-y-3 px-2 py-4 sm:px-4">
+          <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-2">
             {header}
             {missed}
             <Table table={d.table} results={results} label={label} />
+            <div className="hand-bar space-y-3">
             <HandTiles closed={d.hand} melds={d.melds} />
-            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:text-xs">
               <span className="flex items-center gap-1">
                 {SEAT_NAMES[d.from]} descarta <TileDisplay tile={d.tile} size="md" />
               </span>
@@ -397,9 +399,11 @@ export function MatchView() {
                 <span className="es">Pasar</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
         {hintBox}
+        <div className="hand-bar-spacer" />
       </section>
     );
   }
@@ -424,24 +428,10 @@ export function MatchView() {
     <section className="w-full space-y-4">
       {topBar}
       <div className="table-rim w-full">
-        <div className="felt space-y-3 px-2 py-4 sm:px-4 short:py-2">
+        <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-1">
           {header}
           {missed}
           <Table table={d.table} results={results} label={label} />
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <HandRow
-                hand={problem.hand}
-                draw={problem.draw}
-                chosenIndex={null}
-                bestDiscards={[]}
-                onDiscard={discard}
-                separateDraw={d.drawn !== null}
-                disabledTiles={d.forbidden}
-              />
-            </div>
-            <MeldRow melds={d.melds} size="md" />
-          </div>
           {d.forbidden.length > 0 && (
             <p className="text-center text-sm text-felt-muted">Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.</p>
           )}
@@ -456,8 +446,23 @@ export function MatchView() {
               roundWind={round.roundWind}
             />
           )}
+          <div className="hand-bar space-y-3">
+          <div className="flex items-end gap-2 short:min-w-0 short:flex-1">
+            <div className="min-w-0 flex-1">
+              <HandRow
+                hand={problem.hand}
+                draw={problem.draw}
+                chosenIndex={null}
+                bestDiscards={[]}
+                onDiscard={discard}
+                separateDraw={d.drawn !== null}
+                disabledTiles={d.forbidden}
+              />
+            </div>
+            <MeldRow melds={d.melds} size="md" />
+          </div>
           {(d.riichiTiles.length > 0 || d.kanOptions.length > 0) && (
-            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:pb-1">
               {d.riichiTiles.length > 0 && (
                 <button type="button" onClick={() => setArmed(!armed)} aria-pressed={armed} className={`btn btn-call btn-riichi ${armed ? "on" : ""}`}>
                   <span className="kanji">立直</span>
@@ -473,16 +478,18 @@ export function MatchView() {
                 </button>
               ))}
               {armed && (
-                <span className="w-full text-center text-felt-muted">
+                <span className="w-full text-center text-felt-muted short:hidden">
                   Descartes que te dejan tenpai: {sortTiles(d.riichiTiles).map(tileName).join(", ")}. Después robas y descartas solo.
                 </span>
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
       {hintBox}
-      <p className="text-sm text-muted">Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku.</p>
+      <p className="text-sm text-muted short:hidden">Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku.</p>
+      <div className="hand-bar-spacer" />
     </section>
   );
 }

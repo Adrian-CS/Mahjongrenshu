@@ -419,6 +419,45 @@ body {
   }
 }
 
+/* Phone held sideways: the player's hand and its buttons stay in a bar fixed
+   to the bottom of the screen, so the table above never pushes it away. */
+.hand-bar-spacer {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .hand-bar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    padding: 0.15rem max(0.75rem, env(safe-area-inset-right)) max(0.3rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    color: var(--felt-ink);
+    background: var(--felt-noise), linear-gradient(180deg, var(--felt), var(--felt-2));
+    border-top: 3px solid var(--rim-1);
+    box-shadow: 0 -8px 20px rgb(0 0 0 / 35%);
+  }
+  .hand-bar > * + * {
+    margin-top: 0 !important;
+  }
+  .hand-bar .btn-call {
+    min-width: 3.4rem;
+    padding: 0.25rem 0.6rem;
+  }
+  .hand-bar .btn-call .kanji {
+    font-size: 0.95rem;
+  }
+  .hand-bar-spacer {
+    display: block;
+    height: 26dvh;
+  }
+  .table-rim {
+    padding: 0.25rem;
+    border-radius: 1rem;
+  }
+}
+
 @keyframes stamp-pop {
   0% {
     transform: rotate(-10deg) scale(0.4);

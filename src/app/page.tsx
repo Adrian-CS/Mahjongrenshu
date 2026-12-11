@@ -27,8 +27,8 @@ export default function Home() {
   const { problem, evaluation, chosen, correct, score } = game;
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center gap-5 px-4 py-6 short:gap-3 short:py-3">
-      <header className="flex w-full flex-wrap items-center gap-3">
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center gap-5 px-4 py-6 short:gap-1.5 short:py-1">
+      <header className={`flex w-full flex-wrap items-center gap-3 ${game.mode === "match" ? "short:hidden" : ""}`}>
         <div className="flex min-w-0 items-center gap-3">
           <span className="seal short:hidden">
             麻雀
@@ -54,7 +54,7 @@ export default function Home() {
         )}
       </header>
 
-      <nav className="tabs w-full" role="tablist" aria-label="Modo">
+      <nav className={`tabs w-full ${game.mode === "match" ? "short:hidden" : ""}`} role="tablist" aria-label="Modo">
         {MODES.map((m) => (
           <button key={m.id} type="button" role="tab" aria-selected={game.mode === m.id} className="tab" onClick={() => game.changeMode(m.id)}>
             <span className="jp">{m.jp}</span>
@@ -119,7 +119,22 @@ export default function Home() {
       {game.mode === "analyze" ? (
         <AnalyzeView />
       ) : game.mode === "match" ? (
-        <MatchView />
+        <MatchView
+          modeSwitch={
+            <select
+              aria-label="Modo"
+              value={game.mode}
+              onChange={(e) => game.changeMode(e.target.value as Mode)}
+              className="select hidden short:block short:py-0.5 short:text-xs"
+            >
+              {MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.jp} · {m.label}
+                </option>
+              ))}
+            </select>
+          }
+        />
       ) : game.mode === "game" ? (
         <GameView difficultyId={game.difficulty.id} />
       ) : game.mode === "mistakes" && !problem && !game.generating ? (
@@ -211,7 +226,7 @@ export default function Home() {
 
       {game.mode !== "match" && <StatsPanel stats={game.stats} synced={game.statsSynced} error={game.statsError} />}
 
-      <footer className="mt-auto pt-8 text-xs text-muted short:pt-2">
+      <footer className={`mt-auto pt-8 text-xs text-muted short:pt-2 ${game.mode === "match" ? "short:hidden" : ""}`}>
         Tiles: FluffyStuff/riichi-mahjong-tiles (CC0). Ukeire contado sobre las copias no visibles en tu mano.
       </footer>
     </main>

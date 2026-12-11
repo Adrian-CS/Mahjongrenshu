@@ -53,7 +53,7 @@ export function HandRow({
   );
 
   return (
-    <div className={`flex w-full items-end justify-center gap-0.5 pt-4 pb-2 transition-opacity sm:gap-1 ${busy ? "opacity-50" : ""}`}>
+    <div className={`flex w-full items-end justify-center gap-0.5 pt-4 pb-2 transition-opacity sm:gap-1 short:pt-2 short:pb-1 ${busy ? "opacity-50" : ""}`}>
       {hand.map(render)}
       {separateDraw && <span className="w-1.5 shrink-0 sm:w-4" />}
       {render(draw, hand.length)}

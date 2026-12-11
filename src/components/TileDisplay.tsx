@@ -6,11 +6,11 @@ export function tileLabel(tile: Tile): string {
 
 const SIZES = {
   /** Rivers on the game table: small on phones. */
-  xs: "w-[1.15rem] sm:w-6",
+  xs: "w-[1.15rem] sm:w-6 short:w-[4.6dvh]!",
   sm: "w-6",
-  md: "w-10 sm:w-12",
+  md: "w-10 sm:w-12 short:w-[8dvh]!",
   // Shares the row width with its siblings; used for the 14-tile hand.
-  fluid: "min-w-0 flex-1 max-w-14",
+  fluid: "min-w-0 flex-1 max-w-14 short:max-w-[12dvh]",
 } as const;
 
 const DEPTH: Record<keyof typeof SIZES, string> = { xs: "tile-flat", sm: "tile-flat", md: "", fluid: "tile-lg" };

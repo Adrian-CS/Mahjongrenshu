@@ -105,7 +105,7 @@ export function asProblem(d: DiscardDecision) {
 
 export const CALL_LABEL = (o: CallOption) => (o.type === "pon" ? "Pon" : o.type === "minkan" ? "Kan" : "Chi");
 
-export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "md" }) {
+export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "xs" | "sm" | "md" }) {
   if (melds.length === 0) return null;
   return (
     <div className="flex flex-wrap items-end gap-2 pb-1">
@@ -113,7 +113,7 @@ export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "
         <span key={i} className="flex items-end gap-0.5" title={m.kind}>
           {meldTiles(m).map((t, k) =>
             m.kind === "ankan" && (k === 0 || k === 3) ? (
-              <span key={k} className={`${size === "sm" ? "w-6" : "w-10 sm:w-12"} tile-down block aspect-[3/4]`} />
+              <span key={k} className={`${size === "xs" ? "w-[1.15rem] sm:w-6 short:w-[4.6dvh]!" : size === "sm" ? "w-6" : "w-10 sm:w-12 short:w-[8dvh]!"} tile-down block aspect-[3/4]`} />
             ) : (
               <TileDisplay key={k} tile={t} size={size} />
             ),
@@ -126,7 +126,7 @@ export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "
 
 function River({ river, misses }: { river: TableView["seats"][number]["river"]; misses?: boolean[] }) {
   return (
-    <div className="mx-auto flex min-h-6 max-w-[7.6rem] flex-wrap content-start items-end justify-start gap-0.5 sm:max-w-[10rem]">
+    <div className="mx-auto flex min-h-6 max-w-[7.6rem] flex-wrap content-start items-end justify-start gap-0.5 sm:max-w-[10rem] short:mx-0 short:w-[calc(6*4.6dvh+0.75rem)] short:max-w-none short:shrink-0">
       {river.map((r, i) => (
         <span
           key={i}
@@ -152,14 +152,15 @@ function Seat({ table, seat, results, payments }: { table: TableView; seat: numb
   const s = table.seats[seat];
   const pay = payments?.[seat] ?? 0;
   return (
-    <div className="min-w-0 space-y-1 text-center">
-      <p className="leading-tight">
-        <b className="font-serif text-sm text-white">
+    <div className="min-w-0 space-y-1 text-center short:flex short:items-start short:justify-center short:gap-2 short:space-y-0 short:text-left">
+      <div className="short:w-24 short:shrink-0">
+      <p className="leading-tight short:text-[0.65rem]">
+        <b className="font-serif text-sm text-white short:text-[0.7rem]">
           {SEAT_JP[seat]} · {SEAT_NAMES[seat]}
         </b>{" "}
         <span className="text-felt-muted">({WIND_JP[(seat - table.dealer + 4) % 4]})</span>
       </p>
-      <p className="flex items-center justify-center gap-1.5 tabular-nums text-felt-muted">
+      <p className="flex items-center justify-center gap-1.5 tabular-nums text-felt-muted short:justify-start short:text-[0.65rem]">
         {(table.points[seat] + pay).toLocaleString("es-ES")}
         {pay !== 0 && <b className={pay > 0 ? "text-[#9fe3b8]" : "text-[#ffb4a8]"}>{`${pay > 0 ? "+" : ""}${pay.toLocaleString("es-ES")}`}</b>}
         {s.riichi && (
@@ -168,10 +169,11 @@ function Seat({ table, seat, results, payments }: { table: TableView; seat: numb
           </span>
         )}
       </p>
+      </div>
       <River river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} />
       {seat !== 0 && (
-        <div className="flex justify-center">
-          <MeldRow melds={s.melds} />
+        <div className="flex justify-center short:shrink-0">
+          <MeldRow melds={s.melds} size="xs" />
         </div>
       )}
     </div>
@@ -181,19 +183,19 @@ function Seat({ table, seat, results, payments }: { table: TableView; seat: numb
 /** The table as seen from your seat: rivals around a centre panel with the round, wall and dora. Your non-optimal discards are ringed. */
 export function Table({ table, results, payments, label = "東一局" }: { table: TableView; results: boolean[]; payments?: number[]; label?: string }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1 gap-y-2 text-xs sm:gap-x-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1 gap-y-2 text-xs sm:gap-x-3 short:gap-y-1">
       <div className="col-start-2 row-start-1 self-end">
         <Seat table={table} seat={2} results={results} payments={payments} />
       </div>
       <div className="col-start-1 row-start-2">
         <Seat table={table} seat={3} results={results} payments={payments} />
       </div>
-      <div className="table-center col-start-2 row-start-2 mx-auto grid w-28 gap-1 p-2 text-center text-[0.7rem] sm:w-36">
+      <div className="table-center col-start-2 row-start-2 mx-auto grid w-28 gap-1 p-2 text-center text-[0.7rem] sm:w-36 short:w-28 short:gap-0 short:p-1 short:text-[0.6rem]">
         <span>
           {label}
           {table.honba > 0 && ` · ${table.honba} 本場`}
         </span>
-        <span className="font-serif text-2xl leading-none text-white">{WIND_JP[table.roundWind - 27]}</span>
+        <span className="font-serif text-2xl leading-none text-white short:text-lg">{WIND_JP[table.roundWind - 27]}</span>
         <span className="text-sm text-[#ffd27a] tabular-nums">残り {table.wallLeft}</span>
         <span className="flex items-center justify-center gap-1">
           ドラ {table.doraIndicators.map((t, i) => <TileDisplay key={i} tile={t} size="xs" />)}
