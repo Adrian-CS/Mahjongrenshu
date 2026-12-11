@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GAME_ROUNDS, ScriptedGame, generateGame, playGame, playOptimally, playerWon, waits } from "../game";
+import { GAME_ROUNDS, ScriptedGame, generateGame, playGame, playOptimally, playerWon, tenpaiDiscards, waits } from "../game";
 import { evaluateHand } from "../evaluator";
 import { seededRng } from "../generator";
 import { calculateShanten } from "../shanten";
@@ -7,11 +7,27 @@ import { parseHand, toCounts } from "../tiles";
 
 const t = (s: string) => parseHand(s)[0];
 
+/** A hand-built game: the player's draws and the rivals' discards are all honors that help nobody. */
+function fixture(shimocha: string): ScriptedGame {
+  const draws = Array.from({ length: GAME_ROUNDS }, () => parseHand("4z4z4z4z"));
+  const idle = (hand: string) => ({ hands: [parseHand(hand), parseHand(hand)], discards: [t("7z")], riichiAt: null });
+  return {
+    start: parseHand("123m55m999p777s22z"),
+    draws,
+    doraIndicator: t("9m"),
+    rivals: [idle(shimocha), idle("13579p2468m1357s"), idle("2468p1357m2468s9s")],
+    rivalEnd: null,
+    parDiscards: [],
+    parRiichi: null,
+    parOutcome: { kind: "exhausted", round: 0 },
+  };
+}
+
 describe("scripted game with rivals", () => {
   const rng = seededRng(3);
   const games = Array.from({ length: 6 }, () => generateGame({ rng, minStartShanten: 2, maxStartShanten: 3 }));
 
-  it("deals a legal wall that the efficiency route wins", () => {
+  it("deals a legal wall that the efficiency route wins, with yaku", () => {
     for (const game of games) {
       const all = [...game.start, ...game.draws.flat(), ...game.rivals.map((r) => r.hands[0]).flat(), game.doraIndicator];
       expect(all).toHaveLength(4 * 13 + 4 * GAME_ROUNDS + 1);
@@ -21,9 +37,9 @@ describe("scripted game with rivals", () => {
       expect(shanten).toBeLessThanOrEqual(3);
       expect(playerWon(game.parOutcome)).toBe(true);
       expect(game.parOutcome.round + 1).toBeGreaterThanOrEqual(5);
+      if ("score" in game.parOutcome) expect(game.parOutcome.score.yaku.length).toBeGreaterThan(0);
       // Replaying the stored route reproduces its outcome, before any rival wins.
-      const end = playGame(game, game.parDiscards);
-      expect(end.outcome).toEqual(game.parOutcome);
+      expect(playGame(game, game.parDiscards, game.parRiichi).outcome).toEqual(game.parOutcome);
       if (game.rivalEnd) expect(game.rivalEnd.round).toBeGreaterThanOrEqual(game.parOutcome.round);
       expect(playOptimally(game).outcome).toEqual(game.parOutcome);
     }
@@ -32,12 +48,10 @@ describe("scripted game with rivals", () => {
   it("counts every visible tile in the decision's ukeire", () => {
     const game = games[0];
     const state = playGame(game, game.parDiscards.slice(0, 3));
-    expect(state.decision).not.toBeNull();
     const d = state.decision!;
     expect(d.rivers.map((r) => r.length)).toEqual([3, 3, 3, 3]);
     const seenTiles = [...d.rivers.flat(), game.doraIndicator];
     expect(d.seen).toEqual(toCounts(seenTiles));
-    // Each ukeire tile's remaining copies exclude the hand and everything seen.
     const tiles = [...d.problem.hand, d.problem.draw];
     const visible = toCounts([...tiles, ...seenTiles]);
     for (const o of evaluateHand(tiles, { seen: d.seen }).options) {
@@ -45,28 +59,31 @@ describe("scripted game with rivals", () => {
     }
   });
 
-  it("ends when the player discards a rival's winning tile", () => {
-    // Build a game where Shimocha is tenpai on 1s/4s from the start.
-    const filler = (s: string) => parseHand(s);
-    const draws = Array.from({ length: GAME_ROUNDS }, () => filler("1z2z3z4z"));
-    const game: ScriptedGame = {
-      start: filler("1m1m1m5m5m9p9p9p7s7s7s6z6z"),
-      draws,
-      doraIndicator: t("9m"),
-      rivals: [
-        { hands: [filler("234m567p789s11z23s"), filler("234m567p789s11z23s")], discards: [t("2z")] },
-        { hands: [filler("1p3p5p7p2m4m6m8m1s3s5s7s9s"), filler("1p3p5p7p2m4m6m8m1s3s5s7s9s")], discards: [t("3z")] },
-        { hands: [filler("2p4p6p8p3m5m7m9m2s4s6s8s9s"), filler("2p4p6p8p3m5m7m9m2s4s6s8s9s")], discards: [t("4z")] },
-      ],
-      rivalEnd: null,
-      parDiscards: [],
-      parOutcome: { kind: "exhausted", round: 0 },
-    };
+  it("a rival rons the player's discard only with a yaku", () => {
+    // Tanyao hand waiting on 1s-4s (a triplet rules out pinfu): only 4s gives a yaku.
+    const game = fixture("234m555p345s66p23s");
     expect(waits(game.rivals[0].hands[0])).toEqual([t("1s"), t("4s")]);
-    // The player draws a 4s: cutting it deals into Shimocha.
     game.draws[0][0] = t("4s");
-    expect(playGame(game, [t("4s")]).outcome).toEqual({ kind: "dealt-in", round: 0, winner: 1 });
-    // Cutting a safe tile instead keeps the game going.
-    expect(playGame(game, [t("6z")]).decision?.round).toBe(1);
+    const dealtIn = playGame(game, [t("4s")]).outcome;
+    expect(dealtIn).toMatchObject({ kind: "dealt-in", round: 0, winner: 1 });
+    expect(dealtIn && "score" in dealtIn && dealtIn.score.yaku.map((y) => y.name)).toContain("Tanyao");
+    game.draws[0][0] = t("1s");
+    expect(playGame(game, [t("1s")]).decision?.round).toBe(1);
+  });
+
+  it("the player can't ron without a yaku, and that tile leaves them in temporary furiten", () => {
+    // Player: 123m 55m 999p 777s 22z, waiting on 5m/South: no yaku without riichi.
+    const game = fixture("13579s2468m1357p");
+    game.rivals[0].discards = [t("5m")];
+    const state = playGame(game, [t("4z")]);
+    expect(state.decision?.missedRon).toEqual([{ tile: t("5m"), from: 1 }]);
+    // With riichi declared on that discard, the same tile wins.
+    expect(playGame(game, [t("4z")], 0).outcome).toMatchObject({ kind: "ron", from: 1 });
+  });
+
+  it("offers riichi only with discards that leave tenpai", () => {
+    expect(tenpaiDiscards(parseHand("123m456p789s1122z3z"))).toEqual([t("3z")]);
+    const game = fixture("13579s2468m1357p");
+    expect(playGame(game, []).decision?.riichiTiles).toContain(t("4z"));
   });
 });
