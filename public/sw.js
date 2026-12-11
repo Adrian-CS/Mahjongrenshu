@@ -1,4 +1,5 @@
-// Offline support for the installed PWA. Bump VERSION to drop old caches.
+// Offline support for the installed PWA. The build (scripts/precache.mjs) adds
+// every built asset to PRECACHE and sets VERSION from them.
 const VERSION = "v2";
 const CACHE = `nanikiru-${VERSION}`;
 const PRECACHE = [

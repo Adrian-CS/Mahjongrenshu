@@ -93,7 +93,7 @@ async function newGame(difficultyId: string): Promise<SavedGame> {
 }
 
 /** The tiles of a decision as a nanikiru problem: the draw apart, or the last tile after a call. */
-function asProblem(d: DiscardDecision) {
+export function asProblem(d: DiscardDecision) {
   if (d.drawn !== null) {
     const rest = [...d.hand];
     rest.splice(rest.lastIndexOf(d.drawn), 1);
@@ -103,9 +103,9 @@ function asProblem(d: DiscardDecision) {
   return { hand: sorted.slice(0, -1), draw: sorted[sorted.length - 1] };
 }
 
-const CALL_LABEL = (o: CallOption) => (o.type === "pon" ? "Pon" : o.type === "minkan" ? "Kan" : "Chi");
+export const CALL_LABEL = (o: CallOption) => (o.type === "pon" ? "Pon" : o.type === "minkan" ? "Kan" : "Chi");
 
-function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "md" }) {
+export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "md" }) {
   if (melds.length === 0) return null;
   return (
     <div className="flex flex-wrap items-end gap-2 pb-1">
@@ -157,7 +157,7 @@ function Seat({ table, seat, results, payments }: { table: TableView; seat: numb
         <b className="font-serif text-sm text-white">
           {SEAT_JP[seat]} · {SEAT_NAMES[seat]}
         </b>{" "}
-        <span className="text-felt-muted">({WIND_JP[seat]})</span>
+        <span className="text-felt-muted">({WIND_JP[(seat - table.dealer + 4) % 4]})</span>
       </p>
       <p className="flex items-center justify-center gap-1.5 tabular-nums text-felt-muted">
         {(table.points[seat] + pay).toLocaleString("es-ES")}
@@ -179,7 +179,7 @@ function Seat({ table, seat, results, payments }: { table: TableView; seat: numb
 }
 
 /** The table as seen from your seat: rivals around a centre panel with the round, wall and dora. Your non-optimal discards are ringed. */
-function Table({ table, results, payments }: { table: TableView; results: boolean[]; payments?: number[] }) {
+export function Table({ table, results, payments, label = "東一局" }: { table: TableView; results: boolean[]; payments?: number[]; label?: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1 gap-y-2 text-xs sm:gap-x-3">
       <div className="col-start-2 row-start-1 self-end">
@@ -189,8 +189,11 @@ function Table({ table, results, payments }: { table: TableView; results: boolea
         <Seat table={table} seat={3} results={results} payments={payments} />
       </div>
       <div className="table-center col-start-2 row-start-2 mx-auto grid w-28 gap-1 p-2 text-center text-[0.7rem] sm:w-36">
-        <span>東一局</span>
-        <span className="font-serif text-2xl leading-none text-white">東</span>
+        <span>
+          {label}
+          {table.honba > 0 && ` · ${table.honba} 本場`}
+        </span>
+        <span className="font-serif text-2xl leading-none text-white">{WIND_JP[table.roundWind - 27]}</span>
         <span className="text-sm text-[#ffd27a] tabular-nums">残り {table.wallLeft}</span>
         <span className="flex items-center justify-center gap-1">
           ドラ {table.doraIndicators.map((t, i) => <TileDisplay key={i} tile={t} size="xs" />)}
@@ -207,7 +210,7 @@ function Table({ table, results, payments }: { table: TableView; results: boolea
   );
 }
 
-function ScoreBreakdown({ score }: { score: HandScore }) {
+export function ScoreBreakdown({ score }: { score: HandScore }) {
   const items = score.yaku.map((y) => `${y.name} · ${y.han >= 13 ? "yakuman" : `${y.han} han`}`);
   if (score.dora > 0) items.push(`Dora · ${score.dora}`);
   if (score.uraDora > 0) items.push(`Ura dora · ${score.uraDora}`);
@@ -228,12 +231,28 @@ function ScoreBreakdown({ score }: { score: HandScore }) {
 }
 
 /** Tenpai waits of the concealed hand and what a ron on each would be worth. */
-function WaitsInfo({ hand, melds, river, riichi, dora }: { hand: Tile[]; melds: Meld[]; river: Tile[]; riichi: boolean; dora: Tile[] }) {
+export function WaitsInfo({
+  hand,
+  melds,
+  river,
+  riichi,
+  dora,
+  seatWind,
+  roundWind,
+}: {
+  hand: Tile[];
+  melds: Meld[];
+  river: Tile[];
+  riichi: boolean;
+  dora: Tile[];
+  seatWind?: Tile;
+  roundWind?: Tile;
+}) {
   const ws = waits(hand, melds.length);
   if (ws.length === 0) return null;
   const furiten = ws.some((w) => river.includes(w));
   const closedHand = melds.every((m) => m.kind === "ankan");
-  const scores = ws.map((w) => playerRonScore(hand, melds, w, riichi, dora));
+  const scores = ws.map((w) => playerRonScore(hand, melds, w, riichi, dora, seatWind, roundWind));
   return (
     <div className="felt-chip flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-1 text-xs">
       <span className="font-semibold">Tenpai · esperas:</span>
@@ -251,7 +270,7 @@ function WaitsInfo({ hand, melds, river, riichi, dora }: { hand: Tile[]; melds: 
   );
 }
 
-function outcomeText(o: Outcome): { title: string; detail: string } {
+export function outcomeText(o: Outcome): { title: string; detail: string } {
   if (o.kind === "exhausted") {
     const tenpai = o.tenpai.map((t, s) => (t ? SEAT_NAMES[s] : null)).filter(Boolean);
     return { title: "Ryuukyoku", detail: `Se agota el muro. En tenpai: ${tenpai.join(", ") || "nadie"}.` };
@@ -269,7 +288,7 @@ function outcomeText(o: Outcome): { title: string; detail: string } {
   };
 }
 
-function ActionList({ actions, results }: { actions: Action[]; results?: boolean[] }) {
+export function ActionList({ actions, results }: { actions: Action[]; results?: boolean[] }) {
   let n = 0;
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs">
@@ -299,7 +318,7 @@ function ActionList({ actions, results }: { actions: Action[]; results?: boolean
   );
 }
 
-function HandTiles({ closed, melds, winTile, won }: { closed: Tile[]; melds: Meld[]; winTile?: Tile; won?: boolean }) {
+export function HandTiles({ closed, melds, winTile, won }: { closed: Tile[]; melds: Meld[]; winTile?: Tile; won?: boolean }) {
   const shown = winTile === undefined ? sortTiles(closed) : [...sortTiles(withoutOne(closed, winTile)), winTile];
   return (
     <div className="flex flex-wrap items-end justify-center gap-0.5 pb-1">

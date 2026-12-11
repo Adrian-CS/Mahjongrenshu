@@ -8,3 +8,4 @@ export * from "./decomposition";
 export * from "./explain";
 export * from "./game";
 export * from "./yaku";
+export * from "./match";
