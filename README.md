@@ -111,6 +111,15 @@ Build command `npm run build`, output directory `out` (o
 - **Repetir mis fallos:** las manos exactas que has fallado (de cualquier modo)
   vuelven hasta que las aciertas; entonces se marcan `mastered` en D1. Necesita
   conexión.
+- **Partida (hasta tsumo):** una mano completa como en una partida real pero
+  con el muro fijado de antemano. Te reparten 13, robas uno por turno y
+  descartas, con la corrección y la explicación de cada turno, hasta hacer
+  tsumo o agotar los 18 robos. Solo se aceptan muros que jugando el descarte
+  óptimo en cada turno acaban en tsumo (`generateGame` en
+  `src/lib/mahjong/game.ts`), así que toda partida se puede ganar; al final
+  ves tus descartes junto a la ruta óptima del mismo muro. La dificultad elige
+  el shanten de la mano repartida. Sin rivales, llamadas ni ron, y no cuenta
+  para marcador ni estadísticas. Se guarda en el dispositivo.
 - **Analizar mi mano:** monta una mano de una partida real (paleta de tiles o
   notación pegada) y ve el mejor descarte, la tabla y la explicación de
   cualquier corte.

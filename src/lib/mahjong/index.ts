@@ -6,3 +6,4 @@ export * from "./shapes";
 export * from "./review";
 export * from "./decomposition";
 export * from "./explain";
+export * from "./game";

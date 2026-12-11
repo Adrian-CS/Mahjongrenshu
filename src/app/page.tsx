@@ -1,6 +1,7 @@
 "use client";
 
 import { AnalyzeView } from "@/components/AnalyzeView";
+import { GameView, START_SHANTEN } from "@/components/GameView";
 import { HandRow } from "@/components/HandRow";
 import { ResultPanel, shantenLabel } from "@/components/ResultPanel";
 import { StatsPanel } from "@/components/StatsPanel";
@@ -32,6 +33,7 @@ export default function Home() {
             <option value="mistakes">Repetir mis fallos</option>
             <option value="lessons">Lecciones</option>
             <option value="timed">Contrarreloj</option>
+            <option value="game">Partida (hasta tsumo)</option>
             <option value="analyze">Analizar mi mano</option>
           </select>
           {game.mode === "lessons" ? (
@@ -60,7 +62,7 @@ export default function Home() {
             >
               {DIFFICULTIES.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.label}
+                  {game.mode === "game" ? `${d.label.split(" ")[0]} (reparto ${START_SHANTEN[d.id].join("–")} shanten)` : d.label}
                 </option>
               ))}
             </select>
@@ -79,14 +81,18 @@ export default function Home() {
               ))}
             </select>
           )}
-          <span className="tabular-nums" title="Aciertos / intentos · racha">
-            {score.correct}/{score.total} · racha {score.streak}
-          </span>
+          {game.mode !== "game" && (
+            <span className="tabular-nums" title="Aciertos / intentos · racha">
+              {score.correct}/{score.total} · racha {score.streak}
+            </span>
+          )}
         </div>
       </header>
 
       {game.mode === "analyze" ? (
         <AnalyzeView />
+      ) : game.mode === "game" ? (
+        <GameView difficultyId={game.difficulty.id} />
       ) : game.mode === "mistakes" && !problem && !game.generating ? (
         <div className="w-full rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
           {game.mistakesError ? (
