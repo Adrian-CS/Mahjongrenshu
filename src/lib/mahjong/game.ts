@@ -16,7 +16,8 @@ import { CalledMeld, HandScore, isClosedHand, meldTiles, payments, scoreHand } f
  * haitei, houtei, rinshan, chankan, tenhou, chiihou), kan dora and ura dora,
  * fu and points, riichi sticks and noten payments. Not modelled: abortive
  * draws, nagashi mangan, multiple ron (head bump: first in turn order wins),
- * swap-calling restrictions, red fives.
+ * red fives. Swap-calling (kuikae) is forbidden: after a call you may not
+ * discard the called tile, nor the other end of a chi's sequence.
  *
  * Bots play tile efficiency, pon dragons and their own value winds (which
  * gives them a yaku), otherwise stay closed and declare riichi on reaching
@@ -96,6 +97,8 @@ export interface DiscardDecision extends DecisionBase {
   /** Discards that leave the hand tenpai, when riichi can be declared. */
   riichiTiles: Tile[];
   kanOptions: { kind: "ankan" | "kakan"; tile: Tile }[];
+  /** Tiles that may not be discarded now (kuikae, right after a call). */
+  forbidden: Tile[];
   /** A wait is in the player's own discards: no ron. */
   furiten: boolean;
   /** How many of the player's discard decisions came before this one. */
@@ -163,6 +166,32 @@ interface Seat {
   tempFuriten: boolean;
   riichiFuriten: boolean;
   discarded: boolean;
+  /** Kuikae: tiles this seat may not discard right after its call. */
+  forbidden: Tile[];
+}
+
+/**
+ * Kuikae: after a pon, the same tile; after a chi, the called tile and, when
+ * the two hand tiles are consecutive, the tile at the other end (chi 3 with
+ * 4-5 forbids 3 and 6).
+ */
+export function kuikaeTiles(tile: Tile, option: CallOption): Tile[] {
+  if (option.type !== "chi") return [tile];
+  const [a, b] = [...option.tiles].sort((x, y) => x - y);
+  const out = [tile];
+  if (b === a + 1) {
+    const other = tile < a ? b + 1 : tile > b ? a - 1 : null;
+    if (other !== null && Math.floor(other / 9) === Math.floor(tile / 9) && other >= 0) out.push(other);
+  }
+  return out;
+}
+
+/** Whether a call leaves at least one tile that may be discarded. */
+function leavesLegalDiscard(closed: Tile[], tile: Tile, option: CallOption): boolean {
+  if (option.type === "minkan") return true;
+  const rest = option.type === "pon" ? remove(closed, tile, 2) : remove(remove(closed, option.tiles[0]), option.tiles[1]);
+  const forbidden = kuikaeTiles(tile, option);
+  return rest.some((t) => !forbidden.includes(t));
 }
 
 /** Tiles that complete a hand (concealed part, `called` melds aside). */
@@ -196,10 +225,10 @@ export function tenpaiDiscards(closed: Tile[], called = 0): Tile[] {
 const count = (tiles: Tile[], t: Tile) => tiles.filter((x) => x === t).length;
 const isValueTile = (tile: Tile, seat: number) => tile >= 31 || tile === ROUND_WIND || tile === EAST + seat;
 
-/** The most efficient discard for a concealed hand, as a problem for representativeDiscard. */
-function efficientDiscard(closed: Tile[], called: number, seen: Counts | undefined, tiebreak: boolean): Tile {
+/** The most efficient allowed discard for a concealed hand, as a problem for representativeDiscard. */
+function efficientDiscard(closed: Tile[], called: number, seen: Counts | undefined, tiebreak: boolean, exclude: Tile[] = []): Tile {
   const problem: Problem = { hand: sortTiles(closed.slice(0, -1)), draw: closed[closed.length - 1] };
-  return representativeDiscard(problem, evaluateHand(closed, { tiebreak, seen, called }));
+  return representativeDiscard(problem, evaluateHand(closed, { tiebreak, seen, called, exclude }));
 }
 
 /** Plays the hand, asking `agent` for each of the player's decisions; stops when it returns null. */
@@ -216,6 +245,7 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
     tempFuriten: false,
     riichiFuriten: false,
     discarded: false,
+    forbidden: [],
   }));
   const points = [START_POINTS, START_POINTS, START_POINTS, START_POINTS];
   let live = LIVE_START;
@@ -295,6 +325,7 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
     seats[from].river[seats[from].river.length - 1].called = true;
     anyCall = true;
     for (const x of seats) x.ippatsu = false;
+    s.forbidden = kuikaeTiles(tile, option);
     if (option.type === "chi") {
       for (const t of option.tiles) s.closed = remove(s.closed, t);
       s.melds.push({ kind: "chi", tile: Math.min(tile, ...option.tiles), from });
@@ -321,6 +352,7 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
     }
     s.discarded = true;
     s.tempFuriten = false;
+    s.forbidden = [];
     if (seat === 0) missedRon = [];
     const houtei = live >= liveEnd;
     for (let k = 1; k < 4; k++) {
@@ -382,6 +414,7 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
               ...s.melds.filter((m) => m.kind === "pon" && s.closed.includes(m.tile)).map((m) => ({ kind: "kakan" as const, tile: m.tile })),
             ]
           : [],
+        forbidden: drawn === null ? [...s.forbidden] : [],
         furiten: drawn !== null && furitenOf({ ...s, closed: remove(s.closed, drawn) }),
         index: playerDiscards,
       };
@@ -411,13 +444,13 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
         mode = "rinshan";
         continue;
       }
-      if (action.type !== "discard" || !s.closed.includes(action.tile)) throw new Error("Invalid discard");
+      if (action.type !== "discard" || !s.closed.includes(action.tile) || decision.forbidden.includes(action.tile)) throw new Error("Invalid discard");
       if (action.riichi && !decision.riichiTiles.includes(action.tile)) throw new Error("Invalid riichi");
       tile = action.tile;
       riichi = !!action.riichi;
       playerDiscards++;
     } else {
-      tile = efficientDiscard(s.closed, s.melds.length, undefined, false);
+      tile = efficientDiscard(s.closed, s.melds.length, undefined, false, drawn === null ? s.forbidden : []);
       riichi =
         s.melds.length === 0 &&
         liveEnd - live >= 4 &&
@@ -435,7 +468,8 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
       for (let k = 1; k < 4 && !caller; k++) {
         const r = (seat + k) % 4;
         const o = seats[r];
-        if (r !== 0 && !o.riichi && count(o.closed, tile) >= 2 && isValueTile(tile, r)) caller = { seat: r, option: { type: "pon" } };
+        if (r !== 0 && !o.riichi && count(o.closed, tile) >= 2 && isValueTile(tile, r) && leavesLegalDiscard(o.closed, tile, { type: "pon" }))
+          caller = { seat: r, option: { type: "pon" } };
       }
       const p = seats[0];
       if (!caller && seat !== 0 && !p.riichi) {
@@ -453,6 +487,8 @@ export function simulate(game: Pick<ScriptedGame, "wall">, agent: Agent): GameSt
             if (has(a) && has(b)) options.push({ type: "chi", tiles: [tile + a, tile + b] });
           }
         }
+        // A call that would leave only forbidden discards isn't allowed.
+        for (let i = options.length - 1; i >= 0; i--) if (!leavesLegalDiscard(p.closed, tile, options[i])) options.splice(i, 1);
         if (options.length > 0) {
           const decision: CallDecision = {
             kind: "call",
@@ -508,7 +544,7 @@ export function playGame(game: Pick<ScriptedGame, "wall">, actions: Action[]): G
 export function optimalAgent(tiebreak = true): Agent {
   return (d) => {
     if (d.kind === "call") return { type: "call", option: null };
-    const tile = efficientDiscard(d.hand, d.melds.length, d.seen, tiebreak);
+    const tile = efficientDiscard(d.hand, d.melds.length, d.seen, tiebreak, d.forbidden);
     return { type: "discard", tile, riichi: d.riichiTiles.includes(tile) };
   };
 }

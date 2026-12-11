@@ -338,7 +338,7 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
     const current = playGame(game, chosenIndex !== null ? actions.slice(0, -1) : actions);
     if (current.decision?.kind !== "discard") return { ...current, evaluation: null, problem: null };
     const d = current.decision;
-    const evaluation = evaluateHand(d.hand, { seen: d.seen, called: d.melds.length });
+    const evaluation = evaluateHand(d.hand, { seen: d.seen, called: d.melds.length, exclude: d.forbidden });
     return { ...current, evaluation, problem: asProblem(d) };
   }, [state]);
 
@@ -494,7 +494,7 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
   const declaring = chosenIndex !== null && lastAction?.type === "discard" && !!lastAction.riichi;
 
   const discard = (index: number) => {
-    if (chosenIndex !== null) return;
+    if (chosenIndex !== null || d.forbidden.includes(tiles[index])) return;
     // Riichi has to be declared with a discard that leaves the hand tenpai.
     if (armed && !d.riichiTiles.includes(tiles[index])) return;
     const option = findOption(evaluation, tiles[index]);
@@ -524,10 +524,16 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
               bestDiscards={evaluation.bestDiscards}
               onDiscard={discard}
               separateDraw={d.drawn !== null}
+              disabledTiles={d.forbidden}
             />
           </div>
           <MeldRow melds={d.melds} size="md" />
         </div>
+        {chosenIndex === null && d.forbidden.length > 0 && (
+          <p className="text-center text-sm text-emerald-100">
+            Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.
+          </p>
+        )}
         {heldAfter && (
           <WaitsInfo
             hand={heldAfter}

@@ -152,7 +152,18 @@ export function isSameValue(a: DiscardOption, b: DiscardOption): boolean {
  */
 export function evaluateHand(
   hand: Tile[],
-  { tiebreak = true, seen, called = 0 }: { tiebreak?: boolean; seen?: Counts; called?: number } = {},
+  {
+    tiebreak = true,
+    seen,
+    called = 0,
+    exclude = [],
+  }: {
+    tiebreak?: boolean;
+    seen?: Counts;
+    called?: number;
+    /** Tiles that may not be discarded (kuikae after a call): left out of the options. */
+    exclude?: Tile[];
+  } = {},
 ): HandEvaluation {
   const counts = toCounts(hand);
   // With called melds (pon, chi, kan) the concealed part is 3 tiles shorter per meld.
@@ -168,7 +179,7 @@ export function evaluateHand(
 
   const options: DiscardOption[] = [];
   for (let tile = 0; tile < TILE_KINDS; tile++) {
-    if (counts[tile] === 0) continue;
+    if (counts[tile] === 0 || exclude.includes(tile)) continue;
     counts[tile]--;
     const shanten = calculateShanten(counts, called);
     const ukeire = calculateUkeire(counts, visibleCounts(), called);

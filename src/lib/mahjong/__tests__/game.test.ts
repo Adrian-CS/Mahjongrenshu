@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Action, Decision, LIVE_END, ScriptedGame, generateGame, playGame, playOptimally, playerWon, simulate, tenpaiDiscards } from "../game";
+import { Action, Decision, LIVE_END, ScriptedGame, generateGame, kuikaeTiles, playGame, playOptimally, playerWon, simulate, tenpaiDiscards } from "../game";
 import { evaluateHand } from "../evaluator";
 import { buildWall, seededRng } from "../generator";
 import { calculateShanten } from "../shanten";
@@ -95,6 +95,14 @@ describe("scripted game", () => {
       expect(after.decision).toMatchObject({ kind: "discard", drawn: null });
       expect(after.decision.melds).toHaveLength(1);
       expect(after.decision.hand).toHaveLength(11);
+      // Kuikae: the called tile (and a chi's other end) can't be discarded now.
+      const d = after.decision;
+      if (d.kind !== "discard") continue;
+      expect(d.forbidden).toEqual(kuikaeTiles(c.tile, option));
+      const banned = d.hand.find((t) => d.forbidden.includes(t));
+      if (banned !== undefined) expect(() => playGame(game, [...actions, { type: "call", option }, { type: "discard", tile: banned }])).toThrow("Invalid discard");
+      const evaluation = evaluateHand(d.hand, { seen: d.seen, called: 1, exclude: d.forbidden });
+      expect(evaluation.options.every((o) => !d.forbidden.includes(o.discard))).toBe(true);
       tested++;
     }
     expect(tested).toBeGreaterThan(0);
@@ -133,5 +141,21 @@ describe("ron and yaku on a hand-built wall", () => {
       expect(o.score.yaku.map((y) => y.name)).toContain("Tanyao");
       expect(o.payments[0]).toBeLessThan(0);
     }
+  });
+});
+
+describe("kuikae", () => {
+  const t = (n: string) => parseHand(n)[0];
+  it("forbids the ponned tile", () => {
+    expect(kuikaeTiles(t("5z"), { type: "pon" })).toEqual([t("5z")]);
+  });
+  it("forbids both ends of a ryanmen chi", () => {
+    expect(kuikaeTiles(t("3m"), { type: "chi", tiles: [t("4m"), t("5m")] })).toEqual([t("3m"), t("6m")]);
+    expect(kuikaeTiles(t("6p"), { type: "chi", tiles: [t("4p"), t("5p")] })).toEqual([t("6p"), t("3p")]);
+  });
+  it("forbids only the called tile for kanchan and edge chi", () => {
+    expect(kuikaeTiles(t("5s"), { type: "chi", tiles: [t("4s"), t("6s")] })).toEqual([t("5s")]);
+    expect(kuikaeTiles(t("7m"), { type: "chi", tiles: [t("8m"), t("9m")] })).toEqual([t("7m")]);
+    expect(kuikaeTiles(t("3p"), { type: "chi", tiles: [t("1p"), t("2p")] })).toEqual([t("3p")]);
   });
 });

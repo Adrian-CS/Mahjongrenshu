@@ -16,6 +16,8 @@ interface HandRowProps {
   busy?: boolean;
   /** Set the last tile apart as the draw (false right after a call, when nothing was drawn). */
   separateDraw?: boolean;
+  /** Tiles that may not be discarded now (kuikae): shown greyed out, not clickable. */
+  disabledTiles?: Tile[];
 }
 
 /** The player's 13 sorted tiles plus the drawn tile, set slightly apart. */
@@ -29,10 +31,11 @@ export function HandRow({
   revealed = false,
   busy = false,
   separateDraw = true,
+  disabledTiles = [],
 }: HandRowProps) {
   const answered = chosenIndex !== null || revealed;
   const stateFor = (tile: Tile, index: number): TileState => {
-    if (!answered) return "idle";
+    if (!answered) return disabledTiles.includes(tile) ? "dimmed" : "idle";
     const isBest = bestDiscards.includes(tile);
     if (index === chosenIndex) return isBest ? "chosen-best" : "chosen";
     return isBest ? "best" : "dimmed";
@@ -45,7 +48,7 @@ export function HandRow({
       size="fluid"
       state={stateFor(tile, index)}
       onClick={() => onDiscard(index)}
-      disabled={busy || (answered && !allowReselect)}
+      disabled={busy || (answered && !allowReselect) || (!answered && disabledTiles.includes(tile))}
     />
   );
 
