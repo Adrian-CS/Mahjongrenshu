@@ -137,9 +137,13 @@ Build command `npm run build`, output directory `out` (o
     descarte óptimo cada turno, riichi al llegar a tenpai, sin llamadas) gana
     la mano. El reparto se hace en el web worker. Al final ves el resultado
     con yaku, han, fu y puntos, tus decisiones y la ruta óptima.
+  - **Kuikae:** tras un pon no puedes descartar ese mismo tile; tras un chi, ni
+    el tile llamado ni el del otro extremo si llamaste con una pareja
+    consecutiva (chi de 3 con 4-5 prohíbe 3 y 6). Esos tiles salen apagados,
+    no cuentan como opción al corregir y los rivales también lo respetan. No se
+    ofrece una llamada que te dejaría sin descarte legal.
   - No modela: abortos (cuatro vientos, cuatro kanes de varios jugadores…),
-    nagashi mangan, ron múltiple (gana el primero en orden), restricción de
-    kuikae, akadora ni honba. La dificultad elige el shanten de tu mano
+    nagashi mangan, ron múltiple (gana el primero en orden), akadora ni honba. La dificultad elige el shanten de tu mano
     repartida. No cuenta para marcador ni estadísticas.
 - **Analizar mi mano:** monta una mano de una partida real (paleta de tiles o
   notación pegada) y ve el mejor descarte, la tabla y la explicación de
