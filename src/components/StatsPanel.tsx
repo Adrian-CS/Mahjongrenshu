@@ -15,20 +15,20 @@ export function StatsPanel({ stats, synced, error }: StatsPanelProps) {
   const pct = (correct: number, total: number) => (total ? `${Math.round((100 * correct) / total)}%` : "–");
 
   return (
-    <details className="w-full rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
-      <summary className="cursor-pointer font-semibold">
+    <details className="card w-full p-3 text-sm">
+      <summary className="cursor-pointer font-semibold"><span className="font-serif">成績</span> · 
         Estadísticas · {stats.overall.correct}/{stats.overall.total} ({pct(stats.overall.correct, stats.overall.total)})
         {!synced && (
-          <span className="ml-2 font-normal text-zinc-500">
+          <span className="ml-2 font-normal text-muted">
             (sin datos del servidor: solo esta sesión{error ? ` · ${error}` : ""})
           </span>
         )}
       </summary>
       {rows.length === 0 ? (
-        <p className="mt-2 text-zinc-500">Aún no hay intentos.</p>
+        <p className="mt-2 text-muted">Aún no hay intentos.</p>
       ) : (
         <table className="mt-2 w-full text-left">
-          <thead className="text-zinc-500">
+          <thead className="text-muted">
             <tr>
               <th className="py-1 pr-3 font-medium">Tipo de problema (descarte óptimo)</th>
               <th className="py-1 pr-3 font-medium">Aciertos</th>
@@ -37,7 +37,7 @@ export function StatsPanel({ stats, synced, error }: StatsPanelProps) {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.category} className="border-t border-zinc-200 dark:border-zinc-800">
+              <tr key={r.category} className="border-t border-dashed border-line">
                 <td className="py-1 pr-3">{SHAPE_LABELS[r.category]}</td>
                 <td className="py-1 pr-3 tabular-nums">
                   {r.correct}/{r.total}
@@ -48,7 +48,7 @@ export function StatsPanel({ stats, synced, error }: StatsPanelProps) {
           </tbody>
         </table>
       )}
-      <p className="mt-2 text-xs text-zinc-500">
+      <p className="mt-2 text-xs text-muted">
         El modo repaso genera más problemas de los tipos con más fallos (últimos 300 intentos).
       </p>
     </details>

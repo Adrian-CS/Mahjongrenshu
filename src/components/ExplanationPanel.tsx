@@ -25,11 +25,13 @@ export function ExplanationPanel({ explanation, lesson, lessonStep }: Explanatio
   const lessonText = lesson ? (lessonStep === 0 ? lesson.explanation : [PRACTICE[lesson.id]?.rule].filter(Boolean)) : [];
   const { reading, optimal, form } = explanation;
   return (
-    <section className="w-full space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-      <h2 className="text-lg font-semibold">¿Por qué?</h2>
+    <section className="card w-full space-y-3 p-4">
+      <h2 className="font-serif text-lg font-bold tracking-wide">
+        なぜ？ <span className="text-base font-normal text-muted">¿Por qué?</span>
+      </h2>
 
       {lesson && (
-        <div className="space-y-2 rounded-md bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+        <div className="space-y-2 rounded-xl bg-warn-bg p-3 text-warn">
           <p className="font-semibold">
             {lessonStep === 0 ? "Lección" : "Regla de la lección"}: {lesson.title}
           </p>
@@ -40,18 +42,18 @@ export function ExplanationPanel({ explanation, lesson, lessonStep }: Explanatio
       )}
 
       <div>
-        <p className="mb-2 text-sm text-zinc-500">
+        <p className="mb-2 text-sm text-muted">
           {form === "chiitoitsu" ? "Parejas" : "Así se lee la mano"} tras cortar {tileName(optimal.discard)}:
         </p>
         <div className="flex flex-wrap gap-3">
           {reading.map((block, i) => (
             <div key={i} className="flex flex-col items-center gap-1">
-              <span className="flex gap-px">
+              <span className="flex gap-0.5">
                 {block.tiles.map((t, j) => (
                   <TileDisplay key={j} tile={t} size="sm" />
                 ))}
               </span>
-              <span className={`text-xs ${block.kind === "floating" ? "text-zinc-400" : "text-zinc-600 dark:text-zinc-300"}`}>
+              <span className={`text-xs ${block.kind === "floating" ? "text-muted opacity-70" : "text-muted"}`}>
                 {BLOCK_LABELS[block.kind]}
               </span>
             </div>

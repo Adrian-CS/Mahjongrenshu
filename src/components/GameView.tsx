@@ -29,6 +29,7 @@ import {
   waits,
 } from "@/lib/mahjong";
 import { HandRow } from "./HandRow";
+import { Mascot, Stamp } from "./Mascot";
 import { shantenLabel } from "./labels";
 import { ResultPanel } from "./ResultPanel";
 import { TileDisplay } from "./TileDisplay";
@@ -103,17 +104,16 @@ function asProblem(d: DiscardDecision) {
 }
 
 const CALL_LABEL = (o: CallOption) => (o.type === "pon" ? "Pon" : o.type === "minkan" ? "Kan" : "Chi");
-const WIND = ["Este", "Sur", "Oeste", "Norte"];
 
 function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "md" }) {
   if (melds.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-end gap-1.5">
+    <div className="flex flex-wrap items-end gap-2 pb-1">
       {melds.map((m, i) => (
-        <span key={i} className="flex items-end gap-px" title={m.kind}>
+        <span key={i} className="flex items-end gap-0.5" title={m.kind}>
           {meldTiles(m).map((t, k) =>
             m.kind === "ankan" && (k === 0 || k === 3) ? (
-              <span key={k} className={`${size === "sm" ? "w-6" : "w-10"} block aspect-[3/4] rounded-[12%] bg-emerald-950`} />
+              <span key={k} className={`${size === "sm" ? "w-6" : "w-10 sm:w-12"} tile-down block aspect-[3/4]`} />
             ) : (
               <TileDisplay key={k} tile={t} size={size} />
             ),
@@ -126,14 +126,14 @@ function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "sm" | "md" }) 
 
 function River({ river, misses }: { river: TableView["seats"][number]["river"]; misses?: boolean[] }) {
   return (
-    <div className="flex min-h-8 flex-wrap items-end gap-0.5">
+    <div className="mx-auto flex min-h-6 max-w-[7.6rem] flex-wrap content-start items-end justify-start gap-0.5 sm:max-w-[10rem]">
       {river.map((r, i) => (
         <span
           key={i}
-          className={`rounded-[12%] ${misses?.[i] === false ? "ring-2 ring-red-500" : ""} ${r.riichi ? "mx-1.5 rotate-90" : ""} ${r.called ? "opacity-40" : ""}`}
+          className={`${r.riichi ? "mx-1 rotate-90" : ""} ${r.called ? "opacity-40" : ""}`}
           title={`${tileName(r.tile)}${r.riichi ? " · riichi" : ""}${r.called ? " · cantado" : ""}`}
         >
-          <TileDisplay tile={r.tile} size="sm" />
+          <TileDisplay tile={r.tile} size="xs" state={misses?.[i] === false ? "miss" : "idle"} />
         </span>
       ))}
     </div>
@@ -145,54 +145,85 @@ function riverMisses(table: TableView, results: boolean[]): boolean[] {
   return table.seats[0].river.map((_, i) => results[i] ?? true);
 }
 
-/** Rivers, melds, points and the dora indicators. The player's non-optimal discards are ringed in red. */
+const SEAT_JP = ["自家", "下家", "対面", "上家"];
+const WIND_JP = ["東", "南", "西", "北"];
+
+function Seat({ table, seat, results, payments }: { table: TableView; seat: number; results: boolean[]; payments?: number[] }) {
+  const s = table.seats[seat];
+  const pay = payments?.[seat] ?? 0;
+  return (
+    <div className="min-w-0 space-y-1 text-center">
+      <p className="leading-tight">
+        <b className="font-serif text-sm text-white">
+          {SEAT_JP[seat]} · {SEAT_NAMES[seat]}
+        </b>{" "}
+        <span className="text-felt-muted">({WIND_JP[seat]})</span>
+      </p>
+      <p className="flex items-center justify-center gap-1.5 tabular-nums text-felt-muted">
+        {(table.points[seat] + pay).toLocaleString("es-ES")}
+        {pay !== 0 && <b className={pay > 0 ? "text-[#9fe3b8]" : "text-[#ffb4a8]"}>{`${pay > 0 ? "+" : ""}${pay.toLocaleString("es-ES")}`}</b>}
+        {s.riichi && (
+          <span className="relative inline-block h-1.5 w-8 rounded-full bg-white" title="riichi">
+            <span className="absolute top-1/2 left-1/2 size-1 -translate-1/2 rounded-full bg-[#c23b2c]" />
+          </span>
+        )}
+      </p>
+      <River river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} />
+      {seat !== 0 && (
+        <div className="flex justify-center">
+          <MeldRow melds={s.melds} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The table as seen from your seat: rivals around a centre panel with the round, wall and dora. Your non-optimal discards are ringed. */
 function Table({ table, results, payments }: { table: TableView; results: boolean[]; payments?: number[] }) {
   return (
-    <div className="space-y-2 rounded-lg bg-emerald-900/60 p-2 text-xs text-emerald-100">
-      <div className="grid gap-2 sm:grid-cols-2">
-        {[1, 2, 3, 0].map((seat) => {
-          const s = table.seats[seat];
-          const pay = payments?.[seat] ?? 0;
-          return (
-            <div key={seat} className="space-y-1">
-              <p className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold">{SEAT_NAMES[seat]}</span>
-                <span className="opacity-80">({WIND[seat]})</span>
-                <span className="tabular-nums">
-                  {table.points[seat] + pay}
-                  {pay !== 0 && ` (${pay > 0 ? "+" : ""}${pay})`}
-                </span>
-                {s.riichi && <span className="rounded bg-sky-600 px-1 font-semibold text-white">riichi</span>}
-              </p>
-              <River river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} />
-              {seat !== 0 && <MeldRow melds={s.melds} />}
-            </div>
-          );
-        })}
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1 gap-y-2 text-xs sm:gap-x-3">
+      <div className="col-start-2 row-start-1 self-end">
+        <Seat table={table} seat={2} results={results} payments={payments} />
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        Dora: {table.doraIndicators.map((t, i) => <TileDisplay key={i} tile={t} size="sm" />)}
-        <span>· quedan {table.wallLeft} en el muro</span>
-        {table.sticks > 0 && <span>· {table.sticks} riichi en la mesa</span>}
-        <span className="opacity-80">· el ukeire descuenta todos los tiles a la vista</span>
+      <div className="col-start-1 row-start-2">
+        <Seat table={table} seat={3} results={results} payments={payments} />
+      </div>
+      <div className="table-center col-start-2 row-start-2 mx-auto grid w-28 gap-1 p-2 text-center text-[0.7rem] sm:w-36">
+        <span>東一局</span>
+        <span className="font-serif text-2xl leading-none text-white">東</span>
+        <span className="text-sm text-[#ffd27a] tabular-nums">残り {table.wallLeft}</span>
+        <span className="flex items-center justify-center gap-1">
+          ドラ {table.doraIndicators.map((t, i) => <TileDisplay key={i} tile={t} size="xs" />)}
+        </span>
+        {table.sticks > 0 && <span className="text-felt-muted">{table.sticks} × 1000 en la mesa</span>}
+      </div>
+      <div className="col-start-3 row-start-2">
+        <Seat table={table} seat={1} results={results} payments={payments} />
+      </div>
+      <div className="col-start-2 row-start-3">
+        <Seat table={table} seat={0} results={results} payments={payments} />
       </div>
     </div>
   );
 }
 
 function ScoreBreakdown({ score }: { score: HandScore }) {
-  const items = score.yaku.map((y) => `${y.name} ${y.han >= 13 ? "(yakuman)" : y.han}`);
-  if (score.dora > 0) items.push(`Dora ${score.dora}`);
-  if (score.uraDora > 0) items.push(`Ura dora ${score.uraDora}`);
+  const items = score.yaku.map((y) => `${y.name} · ${y.han >= 13 ? "yakuman" : `${y.han} han`}`);
+  if (score.dora > 0) items.push(`Dora · ${score.dora}`);
+  if (score.uraDora > 0) items.push(`Ura dora · ${score.uraDora}`);
   const han = score.han + score.dora + score.uraDora;
   return (
-    <p>
-      {items.join(" · ")} →{" "}
-      <strong>
-        {score.yakuman ? score.limit : `${han} han ${score.fu} fu`}
+    <div className="flex flex-wrap items-center gap-1.5 text-sm">
+      {items.map((it) => (
+        <span key={it} className="rounded-full bg-surface-2 px-2.5 py-0.5">
+          {it}
+        </span>
+      ))}
+      <b className="ml-1">
+        → {score.yakuman ? score.limit : `${han} han ${score.fu} fu`}
         {score.limit && !score.yakuman ? ` (${score.limit})` : ""}
-      </strong>
-    </p>
+      </b>
+    </div>
   );
 }
 
@@ -204,7 +235,7 @@ function WaitsInfo({ hand, melds, river, riichi, dora }: { hand: Tile[]; melds: 
   const closedHand = melds.every((m) => m.kind === "ankan");
   const scores = ws.map((w) => playerRonScore(hand, melds, w, riichi, dora));
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-emerald-900/60 px-2 py-1 text-xs text-emerald-100">
+    <div className="felt-chip flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-1 text-xs">
       <span className="font-semibold">Tenpai · esperas:</span>
       {ws.map((w, i) => {
         const yaku = scores[i]?.yaku.map((y) => y.name).join(", ");
@@ -246,20 +277,20 @@ function ActionList({ actions, results }: { actions: Action[]; results?: boolean
         if (a.type === "discard") {
           const ok = results?.[n++];
           return (
-            <span key={i} className={`rounded-[12%] ${ok === false ? "ring-2 ring-red-500" : ""} ${a.riichi ? "mx-1.5 rotate-90" : ""}`}>
-              <TileDisplay tile={a.tile} size="sm" />
+            <span key={i} className={a.riichi ? "mx-1.5 rotate-90" : ""}>
+              <TileDisplay tile={a.tile} size="sm" state={ok === false ? "miss" : "idle"} />
             </span>
           );
         }
         if (a.type === "kan") {
           return (
-            <span key={i} className="rounded bg-purple-700 px-1 text-white">
+            <span key={i} className="tag bg-[#6a3fa3] text-white">
               kan {tileName(a.tile)}
             </span>
           );
         }
         return a.option ? (
-          <span key={i} className="rounded bg-sky-700 px-1 text-white">
+          <span key={i} className="tag bg-sky text-white">
             {CALL_LABEL(a.option)}
           </span>
         ) : null;
@@ -271,7 +302,7 @@ function ActionList({ actions, results }: { actions: Action[]; results?: boolean
 function HandTiles({ closed, melds, winTile, won }: { closed: Tile[]; melds: Meld[]; winTile?: Tile; won?: boolean }) {
   const shown = winTile === undefined ? sortTiles(closed) : [...sortTiles(withoutOne(closed, winTile)), winTile];
   return (
-    <div className="flex flex-wrap items-end justify-center gap-0.5">
+    <div className="flex flex-wrap items-end justify-center gap-0.5 pb-1">
       {shown.map((t, i) => {
         const isWin = winTile !== undefined && i === shown.length - 1;
         return (
@@ -342,13 +373,13 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
     return { ...current, evaluation, problem: asProblem(d) };
   }, [state]);
 
-  if (!state || !view || dealing) return <p className="text-zinc-500">Repartiendo…</p>;
+  if (!state || !view || dealing) return <p className="text-muted">Repartiendo…</p>;
 
   const { game, actions, results, chosenIndex } = state;
   const correctCount = results.filter(Boolean).length;
   const act = (action: Action) => setState({ ...state, actions: [...actions, action], chosenIndex: null });
   const newGameButton = (
-    <button type="button" onClick={deal} className="rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700">
+    <button type="button" onClick={deal} className="btn btn-ghost btn-sm">
       Nueva partida
     </button>
   );
@@ -366,60 +397,65 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
     const myMelds = view.table.seats[0].melds;
     return (
       <section className="w-full space-y-4">
-        <div className="w-full space-y-3 rounded-xl bg-emerald-800 px-2 py-4 shadow-inner sm:px-4">
+        <div className="table-rim w-full">
+        <div className="felt space-y-3 px-2 py-4 sm:px-4">
           {o.kind === "win" && (
-            <div className="space-y-1 text-center text-sm text-emerald-100">
+            <div className="space-y-1 text-center text-sm">
               <p>{o.winner === 0 ? "Tu mano ganadora" : `Mano ganadora de ${SEAT_NAMES[o.winner]}`}</p>
               <HandTiles closed={o.closed} melds={o.melds} winTile={o.winTile} won={won} />
             </div>
           )}
           {!won && (
-            <div className="space-y-1 text-center text-sm text-emerald-100">
+            <div className="space-y-1 text-center text-sm">
               <p>Tu mano final · {shantenLabel(calculateShanten(toCounts(o.hands[0]), myMelds.length))}</p>
               <HandTiles closed={o.hands[0]} melds={myMelds} />
             </div>
           )}
           <Table table={view.table} results={results} payments={o.payments} />
         </div>
-
-        <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg p-4 ${
-            won ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100" : "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100"
-          }`}
-        >
-          <div className="space-y-1">
-            <p className="text-lg font-semibold">{title}</p>
-            <p>{detail}</p>
-            {o.kind === "win" && <ScoreBreakdown score={o.score} />}
-            <p>
-              Tu resultado:{" "}
-              <strong>
-                {o.payments[0] > 0 ? "+" : ""}
-                {o.payments[0]}
-              </strong>{" "}
-              puntos
-            </p>
-            <p>
-              Descartes óptimos: <strong>{correctCount}</strong> de {results.length}
-            </p>
-            <p>Ruta óptima (eficiencia, riichi en tenpai, sin llamadas): {parText}</p>
-          </div>
-          <button
-            type="button"
-            onClick={deal}
-            autoFocus
-            className="rounded-lg bg-zinc-900 px-5 py-2 font-semibold text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-          >
-            Nueva partida →
-          </button>
         </div>
 
-        <div className="space-y-2 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+        <div className="card space-y-3 p-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <Stamp tone={won ? "ok" : o.kind === "exhausted" ? "warn" : "ng"}>{won ? "和" : o.kind === "exhausted" ? "流" : "負"}</Stamp>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-serif text-xl font-bold tracking-wide">
+                {title}
+                {won && <span className="cheer ml-2">🌸</span>}
+              </p>
+              <p className="text-muted">{detail}</p>
+              {o.kind === "win" && <ScoreBreakdown score={o.score} />}
+            </div>
+            <div className="text-right">
+              <p className={`font-serif text-3xl font-extrabold tabular-nums ${o.payments[0] > 0 ? "text-accent" : o.payments[0] < 0 ? "text-muted" : ""}`}>
+                {o.payments[0] > 0 ? "+" : ""}
+                {o.payments[0].toLocaleString("es-ES")}
+              </p>
+              {o.kind === "win" && o.score.limit && <p className="text-sm text-muted">{o.score.limit}</p>}
+            </div>
+            <button type="button" onClick={deal} autoFocus className="btn btn-primary w-full sm:w-auto">
+              Nueva partida →
+            </button>
+          </div>
+          <Mascot>
+            {won
+              ? `¡Lo conseguiste! ${o.payments[0] > 0 ? `+${o.payments[0]} puntos` : ""} 💮`
+              : o.kind === "exhausted"
+                ? "Nadie gana esta vez. ¡A por la siguiente!"
+                : o.from === 0
+                  ? "¡Auch! Ese descarte le venía bien a un rival."
+                  : "Un rival se ha adelantado. Mira la ruta óptima abajo."}{" "}
+            Descartes óptimos: {correctCount} de {results.length}.
+          </Mascot>
+          <p className="text-sm text-muted">Ruta óptima (eficiencia, riichi en tenpai, sin llamadas): {parText}</p>
+        </div>
+
+        <div className="card space-y-2 p-4">
           <p className="text-sm font-semibold">Tus decisiones</p>
           <ActionList actions={actions} results={results} />
           <p className="pt-2 text-sm font-semibold">Ruta óptima (mismo muro)</p>
           <ActionList actions={game.parActions} />
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Los rivales juegan siempre igual: si haces lo mismo, la mano se repite. Tus llamadas cambian el orden de los robos y, con él, la mano.
           </p>
         </div>
@@ -429,18 +465,19 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
 
   const d = view.decision!;
   const header = (
-    <div className="flex flex-wrap items-center justify-center gap-x-3 text-center text-sm text-emerald-100">
-      <span className="rounded bg-amber-300 px-1.5 py-0.5 font-semibold text-amber-950">Partida · ronda Este, eres el Este</span>
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted">
+      <span className="font-serif text-lg tracking-widest text-white">東一局</span>
+      <span>eres el Este</span>
       <span>
         Óptimos {correctCount}/{results.length}
       </span>
       {view.evaluation && <span>Mano: {shantenLabel(view.evaluation.shanten)} tras el mejor descarte</span>}
-      {d.kind === "discard" && d.furiten && <span className="rounded bg-red-600 px-1.5 py-0.5 font-semibold text-white">Furiten: solo puedes ganar por tsumo</span>}
+      {d.kind === "discard" && d.furiten && <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>}
     </div>
   );
   const missed =
     d.missedRon.length > 0 ? (
-      <p className="rounded-lg bg-red-100 px-3 py-2 text-sm text-red-900 dark:bg-red-950 dark:text-red-100">
+      <p className="rounded-xl bg-ng-bg px-3 py-2 text-sm text-ng">
         {d.missedRon.map((m) => `${SEAT_NAMES[m.from]} descartó ${tileName(m.tile)}`).join(" y ")}, que completaba tu mano, pero sin yaku no puedes hacer ron (y dejarlo
         pasar te deja en furiten hasta tu próximo descarte).
       </p>
@@ -450,12 +487,13 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
   if (d.kind === "call") {
     return (
       <section className="w-full space-y-4">
-        <div className="w-full space-y-3 rounded-xl bg-emerald-800 px-2 py-4 shadow-inner sm:px-4">
+        <div className="table-rim w-full">
+        <div className="felt space-y-3 px-2 py-4 sm:px-4">
           {header}
           {missed}
           <Table table={d.table} results={results} />
           <HandTiles closed={d.hand} melds={d.melds} />
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-emerald-100">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
             <span className="flex items-center gap-1">
               {SEAT_NAMES[d.from]} descarta <TileDisplay tile={d.tile} size="md" />
             </span>
@@ -464,19 +502,24 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
                 key={i}
                 type="button"
                 onClick={() => act({ type: "call", option: o })}
-                className="flex items-center gap-1 rounded-lg bg-sky-700 px-3 py-1.5 font-semibold text-white hover:bg-sky-600"
+                className={`btn btn-call ${o.type === "chi" ? "btn-riichi" : o.type === "pon" ? "btn-pon" : "btn-kan"}`}
               >
-                {CALL_LABEL(o)}
-                {o.type === "chi" && o.tiles.map((t) => <TileDisplay key={t} tile={t} size="sm" />)}
+                <span className="kanji">{o.type === "chi" ? "チー" : o.type === "pon" ? "ポン" : "カン"}</span>
+                <span className="es flex items-center gap-0.5">
+                  {CALL_LABEL(o)}
+                  {o.type === "chi" && o.tiles.map((t) => <TileDisplay key={t} tile={t} size="xs" />)}
+                </span>
               </button>
             ))}
-            <button type="button" autoFocus onClick={() => act({ type: "call", option: null })} className="rounded-lg bg-zinc-200 px-3 py-1.5 font-semibold text-zinc-900">
-              Pasar
+            <button type="button" autoFocus onClick={() => act({ type: "call", option: null })} className="btn btn-call btn-pass">
+              <span className="kanji">見送り</span>
+              <span className="es">Pasar</span>
             </button>
           </div>
-          <p className="text-center text-xs text-emerald-100/80">
+          <p className="text-center text-xs text-felt-muted">
             Llamar abre la mano: pierdes riichi, menzen tsumo, pinfu… y sin otro yaku no podrás ganar. La ruta óptima no llama.
           </p>
+        </div>
         </div>
         <div className="flex justify-end">{newGameButton}</div>
       </section>
@@ -511,7 +554,8 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
 
   return (
     <section className="w-full space-y-4">
-      <div className="w-full space-y-3 rounded-xl bg-emerald-800 px-2 py-4 shadow-inner sm:px-4 short:py-2">
+      <div className="table-rim w-full">
+      <div className="felt space-y-3 px-2 py-4 sm:px-4 short:py-2">
         {header}
         {missed}
         <Table table={d.table} results={results} />
@@ -530,7 +574,7 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
           <MeldRow melds={d.melds} size="md" />
         </div>
         {chosenIndex === null && d.forbidden.length > 0 && (
-          <p className="text-center text-sm text-emerald-100">
+          <p className="text-center text-sm text-felt-muted">
             Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.
           </p>
         )}
@@ -544,14 +588,11 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
           />
         )}
         {chosenIndex === null && (d.riichiTiles.length > 0 || d.kanOptions.length > 0) && (
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-emerald-100">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
             {d.riichiTiles.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setArmed(!armed)}
-                className={`rounded-lg px-4 py-1.5 font-semibold ${armed ? "bg-sky-500 text-white ring-2 ring-white" : "bg-sky-700 text-white hover:bg-sky-600"}`}
-              >
-                {armed ? "Riichi: elige el descarte" : "Riichi"}
+              <button type="button" onClick={() => setArmed(!armed)} aria-pressed={armed} className={`btn btn-call btn-riichi ${armed ? "on" : ""}`}>
+                <span className="kanji">立直</span>
+                <span className="es">{armed ? "Elige el descarte" : "Riichi"}</span>
               </button>
             )}
             {d.kanOptions.map((k) => (
@@ -559,14 +600,18 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
                 key={`${k.kind}${k.tile}`}
                 type="button"
                 onClick={() => act({ type: "kan", kind: k.kind, tile: k.tile })}
-                className="flex items-center gap-1 rounded-lg bg-purple-700 px-3 py-1.5 font-semibold text-white hover:bg-purple-600"
+                className="btn btn-call btn-kan"
               >
-                {k.kind === "ankan" ? "Kan cerrado" : "Kan añadido"} <TileDisplay tile={k.tile} size="sm" />
+                <span className="kanji">カン</span>
+                <span className="es flex items-center gap-1">
+                  {k.kind === "ankan" ? "Cerrado" : "Añadido"} <TileDisplay tile={k.tile} size="xs" />
+                </span>
               </button>
             ))}
-            {armed && <span>Descartes que te dejan tenpai: {d.riichiTiles.map(tileName).join(", ")}. Después robas y descartas solo.</span>}
+            {armed && <span className="w-full text-center text-felt-muted">Descartes que te dejan tenpai: {d.riichiTiles.map(tileName).join(", ")}. Después robas y descartas solo.</span>}
           </div>
         )}
+      </div>
       </div>
 
       {chosen && correct !== null ? (
@@ -584,8 +629,8 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-zinc-500">
-            Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku; los rivales también pueden ganar con tu descarte.
+          <p className="text-sm text-muted">
+            Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku; los rivales también pueden ganar con tu descarte. El ukeire descuenta todos los tiles a la vista.
           </p>
           {newGameButton}
         </div>

@@ -14,13 +14,13 @@ export function TimerBar({ deadline, seconds }: { deadline: number; seconds: num
   const urgent = left < 3000;
   return (
     <div className="flex w-full items-center gap-2" role="timer" aria-label="Tiempo restante">
-      <div className="h-2 flex-1 overflow-hidden rounded-full bg-emerald-950/40">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/25">
         <div
-          className={`h-full rounded-full transition-[width] duration-100 ease-linear ${urgent ? "bg-red-400" : "bg-amber-300"}`}
+          className={`h-full rounded-full transition-[width] duration-100 ease-linear ${urgent ? "bg-red-400" : "bg-gold"}`}
           style={{ width: `${fraction * 100}%` }}
         />
       </div>
-      <span className={`w-10 text-right text-sm tabular-nums ${urgent ? "text-red-200" : "text-emerald-100"}`}>{(left / 1000).toFixed(1)}s</span>
+      <span className={`w-10 text-right text-sm tabular-nums ${urgent ? "text-red-200" : "text-felt-ink"}`}>{(left / 1000).toFixed(1)}s</span>
     </div>
   );
 }

@@ -114,7 +114,7 @@ export function AnalyzeView() {
   return (
     <section className="w-full space-y-4">
       {editing || !analysis ? (
-        <div className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+        <div className="card space-y-3 p-3 sm:p-4">
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={notation}
@@ -122,19 +122,19 @@ export function AnalyzeView() {
               onKeyDown={(e) => e.key === "Enter" && load()}
               placeholder="Pega la mano: 123m456p789s1122z3z"
               aria-label="Mano en notación"
-              className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-2 py-1 font-mono text-sm dark:border-zinc-700"
+              className="select min-w-0 flex-1 font-mono"
             />
-            <button type="button" onClick={load} className="rounded bg-zinc-900 px-3 py-1 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
+            <button type="button" onClick={load} className="btn btn-primary btn-sm">
               Cargar
             </button>
           </div>
-          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+          {error && <p className="text-sm text-ng">{error}</p>}
 
           <div>
-            <p className="mb-1 text-sm text-zinc-500">
+            <p className="mb-1 text-sm text-muted">
               Tu mano ({tiles.length}/14){tiles.length > 0 && " · toca un tile para quitarlo"}
             </p>
-            <div className="flex min-h-12 flex-wrap gap-0.5">
+            <div className="flex min-h-12 flex-wrap gap-1 pb-1">
               {sortTiles(tiles).map((t, i) => (
                 <TileDisplay key={i} tile={t} size="md" onClick={() => removeAt(i)} />
               ))}
@@ -142,9 +142,9 @@ export function AnalyzeView() {
           </div>
 
           <div className="space-y-1">
-            <p className="text-sm text-zinc-500">Toca para añadir (el último que añadas hace de tsumo):</p>
+            <p className="text-sm text-muted">Toca para añadir (el último que añadas hace de tsumo):</p>
             {SUIT_ROWS.map((row, r) => (
-              <div key={r} className="flex flex-wrap gap-0.5">
+              <div key={r} className="flex flex-wrap gap-1 pb-1">
                 {row.map((t) => (
                   <TileDisplay key={t} tile={t} size="md" onClick={() => add(t)} disabled={full || counts[t] >= 4} />
                 ))}
@@ -153,11 +153,11 @@ export function AnalyzeView() {
           </div>
 
           <div className="flex flex-wrap gap-2 text-sm">
-            <button type="button" onClick={() => update([])} className="rounded border border-zinc-300 px-3 py-1 dark:border-zinc-700">
+            <button type="button" onClick={() => update([])} className="btn btn-ghost btn-sm">
               Borrar todo
             </button>
             {full && (
-              <button type="button" onClick={() => setEditing(false)} className="rounded bg-emerald-700 px-3 py-1 font-semibold text-white">
+              <button type="button" onClick={() => setEditing(false)} className="btn btn-primary btn-sm">
                 Analizar
               </button>
             )}
@@ -167,8 +167,9 @@ export function AnalyzeView() {
         </div>
       ) : (
         <>
-          <div className="w-full rounded-xl bg-emerald-800 px-2 py-4 shadow-inner sm:px-4 short:py-2">
-            <p className="mb-1 text-center text-sm text-emerald-100">
+          <div className="table-rim w-full">
+          <div className="felt px-2 py-4 sm:px-4 short:py-2">
+            <p className="mb-1 text-center text-sm text-felt-muted">
               {formatHand(tiles)} · {shantenLabel(analysis.evaluation.shanten)} tras el mejor descarte · toca un tile para ver qué pasa si lo cortas
             </p>
             <HandRow
@@ -180,21 +181,22 @@ export function AnalyzeView() {
               allowReselect
             />
           </div>
+          </div>
 
           {explanation && discard !== null && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-zinc-100 p-4 dark:bg-zinc-900">
+            <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
               <div>
-                <p className="text-lg font-semibold">
+                <p className="font-serif text-lg font-bold tracking-wide">
                   {isSameValue(findOption(analysis.evaluation, discard), analysis.evaluation.options[0])
                     ? `Mejor descarte: ${analysis.evaluation.bestDiscards.map(tileName).join(" o ")}`
                     : `Cortando ${tileName(discard)}: no es lo mejor`}
                 </p>
-                <p className="text-sm">
+                <p className="text-sm text-muted">
                   {tileName(discard)} → {shantenLabel(explanation.chosen.shanten)}, ukeire {explanation.chosen.ukeire.total}
                 </p>
               </div>
               <div className="flex gap-2 text-sm">
-                <button type="button" onClick={() => setEditing(true)} className="rounded border border-zinc-300 px-3 py-1 dark:border-zinc-700">
+                <button type="button" onClick={() => setEditing(true)} className="btn btn-ghost btn-sm">
                   Editar mano
                 </button>
                 <button
@@ -203,7 +205,7 @@ export function AnalyzeView() {
                     update([]);
                     setEditing(true);
                   }}
-                  className="rounded bg-zinc-900 px-3 py-1 font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  className="btn btn-primary btn-sm"
                 >
                   Otra mano
                 </button>
@@ -225,7 +227,7 @@ function ThirteenTileSummary({ tiles }: { tiles: Tile[] }) {
   const shanten = calculateShanten(counts);
   const ukeire = calculateUkeire(counts);
   return (
-    <div className="rounded-md bg-zinc-100 p-3 text-sm dark:bg-zinc-900">
+    <div className="rounded-xl bg-surface-2 p-3 text-sm">
       <p>
         Con 13 tiles: <strong>{shantenLabel(shanten)}</strong>, {ukeire.total} tiles la mejoran ({ukeire.tiles.length} tipos). Añade el tile que
         robas para ver qué cortar.
