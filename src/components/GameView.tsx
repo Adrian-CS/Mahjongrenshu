@@ -241,10 +241,15 @@ export function Table({ table, results, payments, label = "東一局" }: { table
             {label}
             {table.honba > 0 && <span className="text-felt-muted" style={{ fontSize: u(0.5) }}>{` ${table.honba}本場`}</span>}
           </span>
-          {table.sticks > 0 && <span className="text-felt-muted">{`供託 ${table.sticks}`}</span>}
-          <span className="font-bold text-[#ffd27a] tabular-nums" style={{ fontSize: u(0.7) }}>
-            残 {table.wallLeft}
-          </span>
+          {/* After the hand the plates carry two lines (score and change): keep the middle short. */}
+          {!payments && (
+            <span className="font-bold text-[#ffd27a] tabular-nums" style={{ fontSize: u(0.7) }}>
+              残 {table.wallLeft}
+              {table.sticks > 0 && (
+                <span className="font-normal text-felt-muted" style={{ fontSize: u(0.5) }}>{` 供託${table.sticks}`}</span>
+              )}
+            </span>
+          )}
           <span className="flex items-center" style={{ gap: u(0.08) }}>
             {table.doraIndicators.map((t, i) => (
               <span key={i} className="block" style={{ width: u(0.62) }}>

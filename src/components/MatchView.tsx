@@ -126,7 +126,8 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
   // ----- Setup -----
   if (!saved || !view) {
     return (
-      <section className="card w-full space-y-4 p-5">
+      <section className="card w-full space-y-4 p-5 short:space-y-2 short:p-3">
+        {modeSwitch && <div className="hidden w-60 short:block">{modeSwitch}</div>}
         <div className="flex items-center gap-3">
           <Stamp tone="ok">戦</Stamp>
           <div>
@@ -306,25 +307,55 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     };
     return (
       <section className="w-full space-y-4">
-        {topBar}
+        <div className="side-bar">{topBar}</div>
         <div className="table-rim w-full">
-          <div className="felt space-y-3 px-2 py-4 sm:px-4">
+          <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-1">
+            {/* Phone held sideways: the result sits right of the board. */}
+            <div className="side-note hidden space-y-1.5 short:block">
+              <p className="flex items-center gap-2">
+                <b className="font-serif text-base! text-white">{title}</b>
+                <b className={`ml-auto tabular-nums ${o.payments[0] > 0 ? "text-[#9fe3b8]" : o.payments[0] < 0 ? "text-[#ffb4a8]" : ""}`}>
+                  {o.payments[0] > 0 ? "+" : ""}
+                  {o.payments[0].toLocaleString("es-ES")}
+                </b>
+              </p>
+              <p className="text-felt-muted">{detail}</p>
+              {o.kind === "win" && (
+                <p className="text-felt-muted">
+                  {[
+                    ...o.score.yaku.map((y) => `${y.name} ${y.han >= 13 ? "yakuman" : y.han}`),
+                    ...(o.score.dora > 0 ? [`Dora ${o.score.dora}`] : []),
+                    ...(o.score.uraDora > 0 ? [`Ura ${o.score.uraDora}`] : []),
+                  ].join(" · ")}{" "}
+                  → {o.score.yakuman ? o.score.limit : `${o.score.han + o.score.dora + o.score.uraDora} han ${o.score.fu} fu`}
+                  {o.score.limit && !o.score.yakuman ? ` (${o.score.limit})` : ""}
+                </p>
+              )}
+              {hints && saved.results.length > 0 && (
+                <p className="text-felt-muted">
+                  Descartes eficientes: {saved.results.filter(Boolean).length}/{saved.results.length}
+                </p>
+              )}
+              <button type="button" onClick={next} className="btn btn-primary btn-sm w-full">
+                Siguiente →
+              </button>
+            </div>
             {o.kind === "win" && (
-              <div className="space-y-1 text-center text-sm">
-                <p>{o.winner === 0 ? "Tu mano ganadora" : `Mano ganadora de ${SEAT_NAMES[o.winner]}`}</p>
+              <div className="hand-bar space-y-1 text-center text-sm short:items-center short:justify-center short:text-xs">
+                <p className="short:shrink-0">{o.winner === 0 ? "Tu mano ganadora" : `Mano ganadora de ${SEAT_NAMES[o.winner]}`}</p>
                 <HandTiles closed={o.closed} melds={o.melds} winTile={o.winTile} won={won} />
               </div>
             )}
             {!won && (
-              <div className="space-y-1 text-center text-sm">
-                <p>Tu mano final{o.kind === "exhausted" && (o.tenpai[0] ? " · tenpai" : " · noten")}</p>
+              <div className={`space-y-1 text-center text-sm ${o.kind === "win" ? "short:hidden" : "hand-bar short:items-center short:justify-center short:text-xs"}`}>
+                <p className="short:shrink-0">Tu mano final{o.kind === "exhausted" && (o.tenpai[0] ? " · tenpai" : " · noten")}</p>
                 <HandTiles closed={o.hands[0]} melds={myMelds} />
               </div>
             )}
             <Table table={state.table} results={hints ? saved.results : []} payments={o.payments} label={label} />
           </div>
         </div>
-        <div className="card space-y-3 p-4">
+        <div className="card space-y-3 p-4 short:hidden">
           <div className="flex flex-wrap items-center gap-4">
             <Stamp tone={won ? "ok" : o.kind === "exhausted" ? "warn" : o.from === 0 ? "ng" : "warn"}>
               {won ? "和" : o.kind === "exhausted" ? "流" : o.from === 0 ? "放" : "負"}
@@ -354,6 +385,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
             </Mascot>
           )}
         </div>
+        <div className="hand-bar-spacer" />
       </section>
     );
   }
