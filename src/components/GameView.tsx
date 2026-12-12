@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   Action,
   CallOption,
@@ -399,7 +399,7 @@ function withoutOne(tiles: Tile[], tile: Tile): Tile[] {
  * discard the usual correction is shown (ukeire counting every visible tile);
  * calls, kans and riichi are the player's choice. Nothing here counts for stats.
  */
-export function GameView({ difficultyId }: { difficultyId: string }) {
+export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; modeSwitch?: ReactNode }) {
   const [state, setState] = useState<SavedGame | null>(null);
   const [dealing, setDealing] = useState(false);
   /** The player pressed "Riichi": the next discard declares it. */
@@ -535,16 +535,34 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
 
   const d = view.decision!;
   const header = (
-    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted">
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted short:hidden">
       <span className="font-serif text-lg tracking-widest text-white">東一局</span>
       <span>eres el Este</span>
       <span>
         Óptimos {correctCount}/{results.length}
       </span>
       {view.evaluation && <span>Mano: {shantenLabel(view.evaluation.shanten)} tras el mejor descarte</span>}
-      {d.kind === "discard" && d.furiten && <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>}
     </div>
   );
+  // Phone held sideways: these controls stack in the felt left of the board.
+  const sideBar = (
+    <div className="side-bar hidden short:block">
+      <div className="flex gap-1.5 text-xs">
+        {modeSwitch}
+        <span className="chip font-serif">東一局 · eres 東</span>
+        <span className="chip">
+          Óptimos {correctCount}/{results.length}
+        </span>
+        {view.evaluation && <span className="text-muted">{shantenLabel(view.evaluation.shanten)} tras el mejor corte</span>}
+        {newGameButton}
+      </div>
+    </div>
+  );
+  const furiten = d.kind === "discard" && d.furiten ? (
+    <p className="text-center text-sm">
+      <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>
+    </p>
+  ) : null;
   const missed =
     d.missedRon.length > 0 ? (
       <p className="rounded-xl bg-ng-bg px-3 py-2 text-sm text-ng">
@@ -557,13 +575,15 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
   if (d.kind === "call") {
     return (
       <section className="w-full space-y-4">
+        {sideBar}
         <div className="table-rim w-full">
-        <div className="felt space-y-3 px-2 py-4 sm:px-4">
+        <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-1">
           {header}
-          {missed}
+          <div className="side-note space-y-2 empty:hidden">{missed}</div>
           <Table table={d.table} results={results} />
+          <div className="hand-bar space-y-3">
           <HandTiles closed={d.hand} melds={d.melds} />
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:text-xs">
             <span className="flex items-center gap-1">
               {SEAT_NAMES[d.from]} descarta <TileDisplay tile={d.tile} size="md" />
             </span>
@@ -586,12 +606,14 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
               <span className="es">Pasar</span>
             </button>
           </div>
-          <p className="text-center text-xs text-felt-muted">
+          </div>
+          <p className="text-center text-xs text-felt-muted short:hidden">
             Llamar abre la mano: pierdes riichi, menzen tsumo, pinfu… y sin otro yaku no podrás ganar. La ruta óptima no llama.
           </p>
         </div>
         </div>
-        <div className="flex justify-end">{newGameButton}</div>
+        <div className="flex justify-end short:hidden">{newGameButton}</div>
+        <div className="hand-bar-spacer" />
       </section>
     );
   }
@@ -624,12 +646,38 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
 
   return (
     <section className="w-full space-y-4">
+      {sideBar}
       <div className="table-rim w-full">
-      <div className="felt space-y-3 px-2 py-4 sm:px-4 short:py-2">
+      <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-1">
         {header}
-        {missed}
+        <div className="side-note space-y-2 empty:hidden">
+          {furiten}
+          {missed}
+          {chosenIndex === null && d.forbidden.length > 0 && (
+            <p className="text-center text-sm text-felt-muted">
+              Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.
+            </p>
+          )}
+          {heldAfter && (
+            <WaitsInfo
+              hand={heldAfter}
+              melds={d.melds}
+              river={chosen ? [...riverTiles, chosen.discard] : riverTiles}
+              riichi={declaring || d.table.seats[0].riichi}
+              dora={d.table.doraIndicators}
+            />
+          )}
+          {chosen && correct !== null && (
+            <p className="hidden rounded-xl bg-black/25 px-2 py-1.5 short:block">
+              {correct ? "✓ " : "✗ "}
+              {tileName(chosen.discard)}: {chosen.ukeire.total} tiles útiles
+              {!correct && ` · mejor: ${evaluation.bestDiscards.map(tileName).join(" o ")} (${evaluation.options[0].ukeire.total})`}. Detalles abajo.
+            </p>
+          )}
+        </div>
         <Table table={d.table} results={results} />
-        <div className="flex items-end gap-2">
+        <div className="hand-bar space-y-3">
+        <div className="flex items-end gap-2 short:min-w-0 short:flex-1">
           <div className="min-w-0 flex-1">
             <HandRow
               hand={problem.hand}
@@ -643,22 +691,13 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
           </div>
           <MeldRow melds={d.melds} size="md" />
         </div>
-        {chosenIndex === null && d.forbidden.length > 0 && (
-          <p className="text-center text-sm text-felt-muted">
-            Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.
-          </p>
-        )}
-        {heldAfter && (
-          <WaitsInfo
-            hand={heldAfter}
-            melds={d.melds}
-            river={chosen ? [...riverTiles, chosen.discard] : riverTiles}
-            riichi={declaring || d.table.seats[0].riichi}
-            dora={d.table.doraIndicators}
-          />
+        {chosenIndex !== null && (
+          <button type="button" onClick={() => setState({ ...state, chosenIndex: null })} className="btn btn-primary btn-sm hidden shrink-0 self-center short:inline-flex">
+            Siguiente →
+          </button>
         )}
         {chosenIndex === null && (d.riichiTiles.length > 0 || d.kanOptions.length > 0) && (
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:pb-1">
             {d.riichiTiles.length > 0 && (
               <button type="button" onClick={() => setArmed(!armed)} aria-pressed={armed} className={`btn btn-call btn-riichi ${armed ? "on" : ""}`}>
                 <span className="kanji">立直</span>
@@ -678,9 +717,10 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
                 </span>
               </button>
             ))}
-            {armed && <span className="w-full text-center text-felt-muted">Descartes que te dejan tenpai: {d.riichiTiles.map(tileName).join(", ")}. Después robas y descartas solo.</span>}
+            {armed && <span className="w-full text-center text-felt-muted short:hidden">Descartes que te dejan tenpai: {d.riichiTiles.map(tileName).join(", ")}. Después robas y descartas solo.</span>}
           </div>
         )}
+        </div>
       </div>
       </div>
 
@@ -705,6 +745,7 @@ export function GameView({ difficultyId }: { difficultyId: string }) {
           {newGameButton}
         </div>
       )}
+      <div className="hand-bar-spacer" />
     </section>
   );
 }
