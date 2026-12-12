@@ -25,10 +25,26 @@ const MODES: { id: Mode; jp: string; label: string }[] = [
 export default function Home() {
   const game = useGameController();
   const { problem, evaluation, chosen, correct, score } = game;
+  // Table modes: on a phone held sideways the page chrome hides so the table fits.
+  const tableMode = game.mode === "match" || game.mode === "game";
+  const modeSwitch = (
+    <select
+      aria-label="Modo"
+      value={game.mode}
+      onChange={(e) => game.changeMode(e.target.value as Mode)}
+      className="select hidden short:block short:py-0.5 short:text-xs"
+    >
+      {MODES.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.jp} · {m.label}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center gap-5 px-4 py-6 short:gap-1.5 short:py-1">
-      <header className={`flex w-full flex-wrap items-center gap-3 ${game.mode === "match" ? "short:hidden" : ""}`}>
+      <header className={`flex w-full flex-wrap items-center gap-3 ${tableMode ? "short:hidden" : ""}`}>
         <div className="flex min-w-0 items-center gap-3">
           <span className="seal short:hidden">
             麻雀
@@ -54,7 +70,7 @@ export default function Home() {
         )}
       </header>
 
-      <nav className={`tabs w-full ${game.mode === "match" ? "short:hidden" : ""}`} role="tablist" aria-label="Modo">
+      <nav className={`tabs w-full ${tableMode ? "short:hidden" : ""}`} role="tablist" aria-label="Modo">
         {MODES.map((m) => (
           <button key={m.id} type="button" role="tab" aria-selected={game.mode === m.id} className="tab" onClick={() => game.changeMode(m.id)}>
             <span className="jp">{m.jp}</span>
@@ -64,7 +80,7 @@ export default function Home() {
       </nav>
 
       {game.mode !== "analyze" && game.mode !== "match" && (
-        <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+        <div className={`flex w-full flex-wrap items-center gap-2 text-sm ${tableMode ? "short:hidden" : ""}`}>
           {game.mode === "lessons" ? (
             <select
               aria-label="Lección"
@@ -119,24 +135,9 @@ export default function Home() {
       {game.mode === "analyze" ? (
         <AnalyzeView />
       ) : game.mode === "match" ? (
-        <MatchView
-          modeSwitch={
-            <select
-              aria-label="Modo"
-              value={game.mode}
-              onChange={(e) => game.changeMode(e.target.value as Mode)}
-              className="select hidden short:block short:py-0.5 short:text-xs"
-            >
-              {MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.jp} · {m.label}
-                </option>
-              ))}
-            </select>
-          }
-        />
+        <MatchView modeSwitch={modeSwitch} />
       ) : game.mode === "game" ? (
-        <GameView difficultyId={game.difficulty.id} />
+        <GameView difficultyId={game.difficulty.id} modeSwitch={modeSwitch} />
       ) : game.mode === "mistakes" && !problem && !game.generating ? (
         <div className="card w-full p-6 text-center">
           {game.mistakesError ? (
@@ -226,7 +227,7 @@ export default function Home() {
 
       {game.mode !== "match" && <StatsPanel stats={game.stats} synced={game.statsSynced} error={game.statsError} />}
 
-      <footer className={`mt-auto pt-8 text-xs text-muted short:pt-2 ${game.mode === "match" ? "short:hidden" : ""}`}>
+      <footer className={`mt-auto pt-8 text-xs text-muted short:pt-2 ${tableMode ? "short:hidden" : ""}`}>
         Tiles: FluffyStuff/riichi-mahjong-tiles (CC0). Ukeire contado sobre las copias no visibles en tu mano.
       </footer>
     </main>
