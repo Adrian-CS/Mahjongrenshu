@@ -27,6 +27,7 @@ import {
 } from "@/lib/mahjong";
 import { CALL_LABEL, HandTiles, MeldRow, ScoreBreakdown, Table, WaitsInfo, asProblem, outcomeText } from "./GameView";
 import { HandRow } from "./HandRow";
+import { tableEnter, tableOf } from "./motion";
 import { Mascot, Stamp } from "./Mascot";
 import { TileDisplay } from "./TileDisplay";
 import { UkeireTable } from "./UkeireTable";
@@ -118,7 +119,11 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     const state = playHand(match.config, hand);
     const d = state.decision;
     const evaluation = d?.kind === "discard" ? evaluateHand(d.hand, { seen: d.seen, called: d.melds.length, exclude: d.forbidden }) : null;
-    return { match, hand, state, evaluation, round: roundOf(match.config, hand) };
+    // What changed since the previous decision, to play the turns back on the table.
+    const last = hand.actions[hand.actions.length - 1];
+    const prev = last ? playHand(match.config, { ...hand, actions: hand.actions.slice(0, -1) }) : null;
+    const enter = tableEnter(tableOf(prev), tableOf(state)!, last);
+    return { match, hand, state, evaluation, enter, round: roundOf(match.config, hand) };
   }, [saved]);
 
   if (!ready) return <p className="text-muted">Cargando…</p>;
@@ -185,7 +190,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     );
   }
 
-  const { match, hand, state, evaluation, round } = view;
+  const { match, hand, state, evaluation, enter, round } = view;
   const label = kyokuName(hand.kyoku);
   const myWind = WIND_JP[seatWindOf(0, round.dealer) - 27];
   const setMatch = (m: Match, results: boolean[] = saved.results, over = false) => setSaved({ match: m, results, over });
@@ -352,7 +357,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
                 <HandTiles closed={o.hands[0]} melds={myMelds} />
               </div>
             )}
-            <Table table={state.table} results={hints ? saved.results : []} payments={o.payments} label={label} />
+            <Table table={state.table} results={hints ? saved.results : []} payments={o.payments} label={label} enter={enter} />
           </div>
         </div>
         <div className="card space-y-3 p-4 short:hidden">
@@ -417,7 +422,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
               {header}
               {missed}
             </div>
-            <Table table={d.table} results={results} label={label} />
+            <Table table={d.table} results={results} label={label} enter={enter} />
             <div className="hand-bar space-y-3">
             <HandTiles closed={d.hand} melds={d.melds} />
             <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:text-xs">
@@ -494,7 +499,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
               />
             )}
           </div>
-          <Table table={d.table} results={results} label={label} />
+          <Table table={d.table} results={results} label={label} enter={enter} />
           <div className="hand-bar space-y-3">
           <div className="flex items-end gap-2 short:min-w-0 short:flex-1">
             <div className="min-w-0 flex-1">
@@ -507,6 +512,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
                 separateDraw={d.drawn !== null}
                 disabledTiles={d.forbidden}
                 suggested={suggested}
+                animate={{ drawDelay: enter?.total ?? 0 }}
               />
             </div>
             <MeldRow melds={d.melds} size="md" />
