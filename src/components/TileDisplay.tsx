@@ -34,7 +34,7 @@ interface TileDisplayProps {
   tile: Tile;
   size?: keyof typeof SIZES;
   state?: TileState;
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
 }
 

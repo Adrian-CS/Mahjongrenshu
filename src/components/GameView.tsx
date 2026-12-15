@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Action,
   CallOption,
@@ -29,6 +29,7 @@ import {
   waits,
 } from "@/lib/mahjong";
 import { HandRow } from "./HandRow";
+import { type TableEnter, reducedMotion, tableEnter, tableOf, takeDiscardRect } from "./motion";
 import { Mascot, Stamp } from "./Mascot";
 import { shantenLabel } from "./labels";
 import { ResultPanel } from "./ResultPanel";
@@ -128,7 +129,45 @@ export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "xs" | "
 const u = (n: number) => `calc(var(--tw) * ${n})`;
 
 /** A river in rows of six, read by its owner; the third row runs on, as on a real table. */
-function BoardRiver({ river, misses }: { river: TableView["seats"][number]["river"]; misses?: boolean[] }) {
+/**
+ * A river tile that plays its arrival once, when it mounts: the player's own
+ * discard flies in from the hand, the others drop in from their owner's side
+ * one after another (delay), so a round of turns reads as it happened.
+ */
+function Arrive({ delay, fly, className, style, title, children }: { delay: number | null; fly: boolean; className: string; style?: React.CSSProperties; title: string; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || delay === null || reducedMotion()) return;
+    const from = fly ? takeDiscardRect() : null;
+    if (from) {
+      const to = el.getBoundingClientRect();
+      const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+      const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+      el.style.zIndex = "30";
+      el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` }, { transform: "none" }], {
+        duration: 260,
+        easing: "cubic-bezier(.25,.8,.35,1)",
+      }).onfinish = () => (el.style.zIndex = "");
+    } else {
+      el.animate([{ opacity: 0, transform: "translateY(70%) scale(1.3)" }, { opacity: 1, transform: "none" }], {
+        duration: 240,
+        delay,
+        easing: "cubic-bezier(.3,.9,.4,1.15)",
+        fill: "backwards",
+      });
+    }
+    // Only on mount: a tile arrives once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <span ref={ref} title={title} className={`relative ${className}`} style={style}>
+      {children}
+    </span>
+  );
+}
+
+function BoardRiver({ river, misses, delays, own }: { river: TableView["seats"][number]["river"]; misses?: boolean[]; delays?: (number | null)[]; own: boolean }) {
   const rows = [river.slice(0, 6), river.slice(6, 12), river.slice(12)];
   return (
     <div className="absolute flex flex-col" style={{ left: u(6), top: u(12.45) }}>
@@ -138,14 +177,16 @@ function BoardRiver({ river, misses }: { river: TableView["seats"][number]["rive
             const i = r * 6 + k;
             const title = `${tileName(d.tile)}${d.riichi ? " · riichi" : ""}${d.called ? " · cantado" : ""}`;
             const tile = <TileDisplay tile={d.tile} size="board" state={misses?.[i] === false ? "miss" : "idle"} />;
+            const delay = delays?.[i] ?? null;
+            const fly = own && delay === 0;
             return d.riichi ? (
-              <span key={k} title={title} className={`flex items-center justify-center ${d.called ? "opacity-40" : ""}`} style={{ width: u(4 / 3), height: u(1) }}>
+              <Arrive key={k} delay={delay} fly={fly} title={title} className={`flex items-center justify-center ${d.called ? "opacity-40" : ""}`} style={{ width: u(4 / 3), height: u(1) }}>
                 <span className="block rotate-90">{tile}</span>
-              </span>
+              </Arrive>
             ) : (
-              <span key={k} title={title} className={`block ${d.called ? "opacity-40" : ""}`}>
+              <Arrive key={k} delay={delay} fly={fly} title={title} className={`block ${d.called ? "opacity-40" : ""}`}>
                 {tile}
-              </span>
+              </Arrive>
             );
           })}
         </div>
@@ -166,7 +207,7 @@ const WIND_JP = ["東", "南", "西", "北"];
  * and then turned to face its owner: the score plate on the centre panel, the
  * riichi stick, the river and (for rivals) the face-down hand and melds.
  */
-function SeatLayer({ table, seat, results, payments }: { table: TableView; seat: number; results: boolean[]; payments?: number[] }) {
+function SeatLayer({ table, seat, results, payments, enter }: { table: TableView; seat: number; results: boolean[]; payments?: number[]; enter?: TableEnter }) {
   const s = table.seats[seat];
   const pay = payments?.[seat] ?? 0;
   const wind = (seat - table.dealer + 4) % 4;
@@ -193,7 +234,7 @@ function SeatLayer({ table, seat, results, payments }: { table: TableView; seat:
           <span className="absolute top-1/2 left-1/2 -translate-1/2 rounded-full bg-[#c23b2c]" style={{ width: u(0.16), height: u(0.16) }} />
         </span>
       )}
-      <BoardRiver river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} />
+      <BoardRiver river={s.river} misses={seat === 0 ? riverMisses(table, results) : undefined} delays={enter?.delays[seat]} own={seat === 0} />
       {seat !== 0 && (
         <div className="absolute inset-x-0 flex items-end justify-center" style={{ top: u(16.6), height: u(1.3), gap: u(0.5) }}>
           <span className="max-w-[20%] truncate text-felt-muted" style={{ fontSize: u(0.55) }}>
@@ -229,7 +270,20 @@ function SeatLayer({ table, seat, results, payments }: { table: TableView; seat:
  * each turned to face its owner; rivals' hands face down along the edges.
  * Your non-optimal discards are ringed.
  */
-export function Table({ table, results, payments, label = "東一局" }: { table: TableView; results: boolean[]; payments?: number[]; label?: string }) {
+export function Table({
+  table,
+  results,
+  payments,
+  label = "東一局",
+  enter,
+}: {
+  table: TableView;
+  results: boolean[];
+  payments?: number[];
+  label?: string;
+  /** River tiles new since the player's last decision, played back in turn. */
+  enter?: TableEnter;
+}) {
   return (
     <div className="board-wrap @container mx-auto">
       <div className="relative aspect-square w-full select-none" style={{ ["--tw" as string]: "calc(100cqw / 18)", marginBottom: u(-1.3) }}>
@@ -259,7 +313,7 @@ export function Table({ table, results, payments, label = "東一局" }: { table
           </span>
         </div>
         {[0, 1, 2, 3].map((seat) => (
-          <SeatLayer key={seat} table={table} seat={seat} results={results} payments={payments} />
+          <SeatLayer key={seat} table={table} seat={seat} results={results} payments={payments} enter={enter} />
         ))}
       </div>
     </div>
@@ -442,10 +496,13 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
     const { game, actions, chosenIndex } = state;
     // While a correction is shown, stay on the decision that was just answered.
     const current = playGame(game, chosenIndex !== null ? actions.slice(0, -1) : actions);
-    if (current.decision?.kind !== "discard") return { ...current, evaluation: null, problem: null };
+    // Turns played since the previous decision, played back on the table (not while a correction is shown).
+    const last = chosenIndex === null ? actions[actions.length - 1] : undefined;
+    const enter = last ? tableEnter(tableOf(playGame(game, actions.slice(0, -1))), tableOf(current)!, last) : undefined;
+    if (current.decision?.kind !== "discard") return { ...current, enter, evaluation: null, problem: null };
     const d = current.decision;
     const evaluation = evaluateHand(d.hand, { seen: d.seen, called: d.melds.length, exclude: d.forbidden });
-    return { ...current, evaluation, problem: asProblem(d) };
+    return { ...current, enter, evaluation, problem: asProblem(d) };
   }, [state]);
 
   if (!state || !view || dealing) return <p className="text-muted">Repartiendo…</p>;
@@ -486,7 +543,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
               <HandTiles closed={o.hands[0]} melds={myMelds} />
             </div>
           )}
-          <Table table={view.table} results={results} payments={o.payments} />
+          <Table table={view.table} results={results} payments={o.payments} enter={view.enter} />
         </div>
         </div>
 
@@ -585,7 +642,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
         <div className="felt space-y-3 px-2 py-4 sm:px-4 short:space-y-1 short:py-1">
           {header}
           <div className="side-note space-y-2 empty:hidden">{missed}</div>
-          <Table table={d.table} results={results} />
+          <Table table={d.table} results={results} enter={view.enter} />
           <div className="hand-bar space-y-3">
           <HandTiles closed={d.hand} melds={d.melds} />
           <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:text-xs">
@@ -680,7 +737,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
             </p>
           )}
         </div>
-        <Table table={d.table} results={results} />
+        <Table table={d.table} results={results} enter={view.enter} />
         <div className="hand-bar space-y-3">
         <div className="flex items-end gap-2 short:min-w-0 short:flex-1">
           <div className="min-w-0 flex-1">
@@ -692,6 +749,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
               onDiscard={discard}
               separateDraw={d.drawn !== null}
               disabledTiles={d.forbidden}
+              animate={{ drawDelay: view.enter?.total ?? 0 }}
             />
           </div>
           <MeldRow melds={d.melds} size="md" />
