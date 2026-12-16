@@ -27,6 +27,7 @@ import {
 } from "@/lib/mahjong";
 import { CALL_LABEL, HandTiles, MeldRow, ScoreBreakdown, Table, WaitsInfo, asProblem, outcomeText } from "./GameView";
 import { HandRow } from "./HandRow";
+import { HandSummary } from "./HandSummary";
 import { tableEnter, tableOf } from "./motion";
 import { Mascot, Stamp } from "./Mascot";
 import { TileDisplay } from "./TileDisplay";
@@ -87,6 +88,10 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
   const [level, setLevel] = useState<BotLevel>("normal");
   const [hints, setHints] = useState(false);
   const [showBest, setShowBest] = useState(false);
+  /** Skip the score screen between hands. */
+  const [skipSummary, setSkipSummary] = useState(false);
+  /** The score screen of the hand just finished is on. */
+  const [summary, setSummary] = useState(false);
   const [armed, setArmed] = useState(false);
   const [hint, setHint] = useState<Hint | null>(null);
 
@@ -96,6 +101,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     setSaved(load());
     setHints(localStorage.getItem(`${STORAGE_KEY}:hints`) === "1");
     setShowBest(localStorage.getItem(`${STORAGE_KEY}:best`) === "1");
+    setSkipSummary(localStorage.getItem(`${STORAGE_KEY}:skip-summary`) === "1");
     setReady(true);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
@@ -107,10 +113,11 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
       else localStorage.removeItem(STORAGE_KEY);
       localStorage.setItem(`${STORAGE_KEY}:hints`, hints ? "1" : "0");
       localStorage.setItem(`${STORAGE_KEY}:best`, showBest ? "1" : "0");
+      localStorage.setItem(`${STORAGE_KEY}:skip-summary`, skipSummary ? "1" : "0");
     } catch {
       // Storage unavailable: the match is just not remembered.
     }
-  }, [saved, hints, showBest, ready]);
+  }, [saved, hints, showBest, skipSummary, ready]);
 
   const view = useMemo(() => {
     if (!saved) return null;
@@ -175,6 +182,10 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
           <input type="checkbox" checked={showBest} onChange={(e) => setShowBest(e.target.checked)} className="size-4 accent-[var(--accent)]" />
           Resaltar en dorado el mejor descarte (por eficiencia) antes de cortar
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!skipSummary} onChange={(e) => setSkipSummary(!e.target.checked)} className="size-4 accent-[var(--accent)]" />
+          Pantalla de puntuación tras cada mano (puntos y posiciones)
+        </label>
         <button
           type="button"
           autoFocus
@@ -205,6 +216,7 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
       onClick={() => {
         if (saved.over || confirm("¿Abandonar la partida? Se perderá.")) {
           setSaved(null);
+          setSummary(false);
           setHint(null);
         }
       }}
@@ -304,12 +316,22 @@ export function MatchView({ modeSwitch }: { modeSwitch?: ReactNode }) {
     const won = playerWon(o);
     const { title, detail } = outcomeText(o);
     const myMelds = state.table.seats[0].melds;
-    const next = () => {
+    const advance = () => {
       setHint(null);
+      setSummary(false);
       const m = advanceMatch(match);
       if (m) setMatch(m, []);
       else setMatch(match, saved.results, true);
     };
+    const next = () => (skipSummary ? advance() : setSummary(true));
+    if (summary) {
+      return (
+        <section className="w-full space-y-4">
+          {topBar}
+          <HandSummary match={match} state={state} skip={skipSummary} onSkipChange={setSkipSummary} onNext={advance} />
+        </section>
+      );
+    }
     return (
       <section className="w-full space-y-4">
         <div className="side-bar">{topBar}</div>
