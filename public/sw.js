@@ -66,18 +66,16 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
-    // Network first so deploys show up; fall back to the cached shell offline.
+    // Cache first: the app opens at once from this version's shell, with no
+    // connection or a weak one (a network-first request can hang for a long
+    // time on poor coverage). New deploys don't come through here: every build
+    // changes sw.js, the new worker precaches the new shell and its assets
+    // together, and the page reloads into it (ServiceWorkerRegister).
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          // Skip redirects (e.g. Cloudflare Access login) so the cached shell stays the app.
-          if (response.ok && response.type === "basic" && !response.redirected) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put("/", copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match("/")),
+      caches
+        .open(CACHE)
+        .then((cache) => cache.match("/"))
+        .then((cached) => cached || fetch(request)),
     );
     return;
   }

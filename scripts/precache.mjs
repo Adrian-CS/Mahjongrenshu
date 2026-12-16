@@ -21,7 +21,8 @@ const swPath = join(OUT, "sw.js");
 let sw = readFileSync(swPath, "utf8");
 const marker = "const PRECACHE = [";
 if (!sw.includes(marker)) throw new Error("sw.js: PRECACHE list not found");
-const hash = createHash("sha256").update(files.join("\n")).digest("hex").slice(0, 10);
+// The shell is served from the cache until the next worker: any change to it must change the version.
+const hash = createHash("sha256").update(files.join("\n")).update(readFileSync(join(OUT, "index.html"))).digest("hex").slice(0, 10);
 sw = sw.replace(/const VERSION = "[^"]*";/, `const VERSION = "${hash}";`);
 sw = sw.replace(marker, `${marker}\n${files.map((f) => `  ${JSON.stringify(f)},`).join("\n")}`);
 writeFileSync(swPath, sw);
