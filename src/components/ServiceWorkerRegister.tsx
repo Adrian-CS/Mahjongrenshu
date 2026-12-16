@@ -22,6 +22,17 @@ export function ServiceWorkerRegister() {
     };
     sw.addEventListener("controllerchange", onControllerChange);
 
+    // The installed app asks for persistent storage, so the offline copy and the saved
+    // match aren't cleared when the device runs low on space. Only when installed: some
+    // browsers (Firefox) show a prompt for it, which a passing visit shouldn't get.
+    const installed = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (installed && navigator.storage?.persist) {
+      navigator.storage
+        .persisted()
+        .then((persisted) => persisted || navigator.storage.persist())
+        .catch(() => {});
+    }
+
     let registration: ServiceWorkerRegistration | undefined;
     sw.register("/sw.js")
       .then((r) => (registration = r))
