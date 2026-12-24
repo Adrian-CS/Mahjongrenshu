@@ -14,6 +14,8 @@ import {
   pushLessonProgress,
   saveAttempt,
 } from "@/lib/api";
+import { msg } from "@/lib/i18n/core";
+import { useUiLang } from "@/lib/i18n/I18nProvider";
 import { LESSONS, lessonProblem } from "@/lib/lessons";
 import { generatePracticeProblem } from "@/lib/lessonPractice";
 import { ProblemSource } from "@/lib/problemSource";
@@ -40,15 +42,18 @@ import {
 
 export interface Difficulty {
   id: string;
+  /** Spanish key (translated where shown), e.g. "Fácil". */
   label: string;
+  /** The shanten range, e.g. "1–2 shanten". */
+  detail: string;
   minShanten: number;
   maxShanten: number;
 }
 
 export const DIFFICULTIES: Difficulty[] = [
-  { id: "easy", label: "Fácil (tenpai–1 shanten)", minShanten: 0, maxShanten: 1 },
-  { id: "normal", label: "Normal (1–2 shanten)", minShanten: 1, maxShanten: 2 },
-  { id: "hard", label: "Difícil (2–3 shanten)", minShanten: 2, maxShanten: 3 },
+  { id: "easy", label: msg("Fácil"), detail: msg("tenpai–1 shanten"), minShanten: 0, maxShanten: 1 },
+  { id: "normal", label: msg("Normal"), detail: msg("1–2 shanten"), minShanten: 1, maxShanten: 2 },
+  { id: "hard", label: msg("Difícil"), detail: msg("2–3 shanten"), minShanten: 2, maxShanten: 3 },
 ];
 
 export type Mode = "normal" | "review" | "lessons" | "analyze" | "timed" | "mistakes" | "game" | "match";
@@ -359,13 +364,16 @@ export function useGameController() {
   const tiles = problem ? problemTiles(problem) : [];
   const chosen = evaluation && chosenIndex !== null ? findOption(evaluation, tiles[chosenIndex]) : null;
   const correct = chosen && evaluation ? isSameValue(chosen, evaluation.options[0]) : null;
+  // explain() writes its sentences in the current language: rebuilt when the language changes.
+  const lang = useUiLang();
   const explanation = useMemo(() => {
+    void lang;
     if (!problem || !evaluation) return null;
     if (chosenIndex !== null) return explain(problem, evaluation, problemTiles(problem)[chosenIndex]);
     // Out of time: explain the optimal discard.
     if (timedOut) return explain(problem, evaluation, representativeDiscard(problem, evaluation));
     return null;
-  }, [problem, evaluation, chosenIndex, timedOut]);
+  }, [problem, evaluation, chosenIndex, timedOut, lang]);
   const lesson = mode === "lessons" ? LESSONS[lessonIndex] : null;
 
   const discard = (index: number) => {

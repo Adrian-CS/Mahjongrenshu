@@ -1,5 +1,6 @@
 import { DiscardOption, Explanation, HandEvaluation, Shape, Tile, tileName } from "@/lib/mahjong";
 import type { Lesson } from "@/lib/lessons";
+import { useT, type Translator } from "@/lib/i18n/I18nProvider";
 import { ExplanationPanel } from "./ExplanationPanel";
 import { Mascot, Stamp } from "./Mascot";
 import { shantenLabel } from "./labels";
@@ -16,7 +17,7 @@ interface ResultPanelProps {
   explanation: Explanation | null;
   lesson: Lesson | null;
   lessonStep: number;
-  /** Label for the next button, e.g. "Siguiente lección →". */
+  /** Label for the next button, e.g. "Siguiente lección →": a Spanish key or text already translated (shown with t()). */
   nextLabel: string;
   generating: boolean;
   onNext: () => void;
@@ -35,21 +36,28 @@ function TileList({ tiles }: { tiles: Tile[] }) {
 }
 
 /** What the mascot says about the answer. */
-function mascotLine(evaluation: HandEvaluation, chosen: DiscardOption | null, correct: boolean): string {
+function mascotLine(t: Translator, evaluation: HandEvaluation, chosen: DiscardOption | null, correct: boolean): string {
   const best = evaluation.options[0];
-  const bestNames = evaluation.bestDiscards.map(tileName).join(" o ");
-  if (!chosen) return `¡Uy, se acabó el tiempo! Lo mejor era cortar ${bestNames}: ${best.ukeire.total} tiles útiles.`;
+  const or = (tiles: Tile[]) => tiles.map(tileName).join(t(" o "));
+  const bestNames = or(evaluation.bestDiscards);
+  if (!chosen) return t("¡Uy, se acabó el tiempo! Lo mejor era cortar {tiles}: {n} tiles útiles.", { tiles: bestNames, n: best.ukeire.total });
   if (correct) {
-    const others = evaluation.bestDiscards.filter((t) => t !== chosen.discard);
+    const others = evaluation.bestDiscards.filter((x) => x !== chosen.discard);
     return others.length
-      ? `¡Bien visto! ${tileName(chosen.discard)} deja ${best.ukeire.total} tiles útiles; ${others.map(tileName).join(" o ")} daba lo mismo ✨`
-      : `¡Bien visto! Con ${tileName(chosen.discard)} te quedan ${best.ukeire.total} tiles útiles ✨`;
+      ? t("¡Bien visto! {tile} deja {n} tiles útiles; {others} daba lo mismo ✨", { tile: tileName(chosen.discard), n: best.ukeire.total, others: or(others) })
+      : t("¡Bien visto! Con {tile} te quedan {n} tiles útiles ✨", { tile: tileName(chosen.discard), n: best.ukeire.total });
   }
-  if (chosen.shanten > best.shanten) return `Ay… cortar ${tileName(chosen.discard)} te hace retroceder. Con ${bestNames} sigues avanzando.`;
-  return `Casi. Con ${bestNames} entran ${best.ukeire.total - chosen.ukeire.total} tiles más (${best.ukeire.total} frente a ${chosen.ukeire.total}).`;
+  if (chosen.shanten > best.shanten) return t("Ay… cortar {tile} te hace retroceder. Con {tiles} sigues avanzando.", { tile: tileName(chosen.discard), tiles: bestNames });
+  return t("Casi. Con {tiles} entran {more} tiles más ({best} frente a {mine}).", {
+    tiles: bestNames,
+    more: best.ukeire.total - chosen.ukeire.total,
+    best: best.ukeire.total,
+    mine: chosen.ukeire.total,
+  });
 }
 
 export function ResultPanel({ evaluation, chosen, correct, category, explanation, lesson, lessonStep, nextLabel, generating, onNext }: ResultPanelProps) {
+  const { t } = useT();
   const best = evaluation.options[0];
   return (
     <section className="w-full space-y-4">
@@ -58,28 +66,34 @@ export function ResultPanel({ evaluation, chosen, correct, category, explanation
           <Stamp tone={!chosen ? "warn" : correct ? "ok" : "ng"}>{!chosen ? "時" : correct ? "正" : "誤"}</Stamp>
           <div className="min-w-0 flex-1">
             <p className="font-serif text-xl font-bold tracking-wide short:text-base">
-              {!chosen ? "¡Se acabó el tiempo!" : correct ? "¡Correcto!" : "Incorrecto"}
+              {!chosen ? t("¡Se acabó el tiempo!") : correct ? t("¡Correcto!") : t("Incorrecto")}
               {correct && chosen && <span className="cheer ml-2">🎉</span>}
             </p>
             {chosen && (
               <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
-                Tu descarte: <TileList tiles={[chosen.discard]} /> → {shantenLabel(chosen.shanten)}, ukeire{" "}
-                <strong className="text-ink">{chosen.ukeire.total}</strong>
+                {t.rich("Tu descarte: {tiles} → {shanten}, ukeire {n}", {
+                  tiles: <TileList tiles={[chosen.discard]} />,
+                  shanten: shantenLabel(chosen.shanten),
+                  n: <strong className="text-ink">{chosen.ukeire.total}</strong>,
+                })}
               </p>
             )}
             {!correct && (
               <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
-                Óptimo: <TileList tiles={evaluation.bestDiscards} /> → {shantenLabel(best.shanten)}, ukeire{" "}
-                <strong className="text-ink">{best.ukeire.total}</strong>
+                {t.rich("Óptimo: {tiles} → {shanten}, ukeire {n}", {
+                  tiles: <TileList tiles={evaluation.bestDiscards} />,
+                  shanten: shantenLabel(best.shanten),
+                  n: <strong className="text-ink">{best.ukeire.total}</strong>,
+                })}
               </p>
             )}
-            {category && !lesson && <p className="mt-1 text-sm text-muted">Tipo de problema: {SHAPE_LABELS[category]}</p>}
+            {category && !lesson && <p className="mt-1 text-sm text-muted">{t("Tipo de problema: {shape}", { shape: t(SHAPE_LABELS[category]) })}</p>}
           </div>
           <button type="button" onClick={onNext} disabled={generating} autoFocus className="btn btn-primary w-full sm:w-auto">
-            {generating ? "Generando…" : nextLabel}
+            {generating ? t("Generando…") : t(nextLabel)}
           </button>
         </div>
-        <Mascot>{mascotLine(evaluation, chosen, correct)}</Mascot>
+        <Mascot>{mascotLine(t, evaluation, chosen, correct)}</Mascot>
       </div>
 
       {explanation && <ExplanationPanel explanation={explanation} lesson={lesson} lessonStep={lessonStep} />}

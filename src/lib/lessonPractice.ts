@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n/msg";
 import { Problem, Rng, Tile, evaluateHand, sortTiles } from "@/lib/mahjong";
 
 /**
@@ -16,7 +17,7 @@ export interface Built {
 }
 
 export interface Practice {
-  /** Short general rule shown with every practice problem. */
+  /** Short general rule shown with every practice problem. Spanish key (msg()); translate with t() where shown. */
   rule: string;
   /** Expected shanten after the best discard, when the concept fixes it. */
   shanten?: number;
@@ -72,14 +73,14 @@ const central = (rng: Rng) => t(suit(rng), int(rng, 3, 7));
 
 export const PRACTICE: Record<string, Practice> = {
   "isolated-honor": {
-    rule: "Entre tiles sueltos, el honor aislado es el menos útil: solo mejora si robas otra copia igual. Córtalo antes que un terminal o un tile central.",
+    rule: msg("Entre tiles sueltos, el honor aislado es el menos útil: solo mejora si robas otra copia igual. Córtalo antes que un terminal o un tile central."),
     build: (rng) => {
       const h = honor(rng);
       return { groups: [sequence(rng), sequence(rng), pair(rng), ryanmen(rng), [h], [terminal(rng)], [central(rng)], [central(rng)]], target: [h] };
     },
   },
   "keep-penchan": {
-    rule: "Si te faltan bloques, no rompas un penchan: es un bloque que necesitas. Corta el tile suelto que menos conecta, normalmente el terminal.",
+    rule: msg("Si te faltan bloques, no rompas un penchan: es un bloque que necesitas. Corta el tile suelto que menos conecta, normalmente el terminal."),
     shanten: 2,
     build: (rng) => {
       // Fixed layout so eight blocks fit without touching; suits and direction vary.
@@ -101,7 +102,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "kanchan-vs-penchan": {
-    rule: "Kanchan y penchan esperan un solo tipo de tile, pero el kanchan puede mejorar a ryanmen (3-5 robando un 2 o un 6) y el penchan no. Si sobra una espera, sale el penchan. Y si su tile ya lo espera otro bloque (1-2 y 4-5 piden el 3), cortarlo no cuesta nada.",
+    rule: msg("Kanchan y penchan esperan un solo tipo de tile, pero el kanchan puede mejorar a ryanmen (3-5 robando un 2 o un 6) y el penchan no. Si sobra una espera, sale el penchan. Y si su tile ya lo espera otro bloque (1-2 y 4-5 piden el 3), cortarlo no cuesta nada."),
     shanten: 1,
     build: (rng) => {
       const s = suit(rng);
@@ -117,7 +118,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "ryanmen-vs-kanchan": {
-    rule: "Cuando sobra un bloque y tienes ryanmen y kanchan, rompe el kanchan: espera un solo tipo de tile frente a los dos del ryanmen.",
+    rule: msg("Cuando sobra un bloque y tienes ryanmen y kanchan, rompe el kanchan: espera un solo tipo de tile frente a los dos del ryanmen."),
     shanten: 1,
     build: (rng) => {
       const k = kanchan(rng);
@@ -125,7 +126,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   ryankan: {
-    rule: "En una cadena de cuatro tiles separados de dos en dos (1-3-5-7), corta un extremo: los tres que quedan esperan dos tipos de tile.",
+    rule: msg("En una cadena de cuatro tiles separados de dos en dos (1-3-5-7), corta un extremo: los tres que quedan esperan dos tipos de tile."),
     shanten: 1,
     build: (rng) => {
       const s = suit(rng);
@@ -135,7 +136,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "ryankan-246": {
-    rule: "Un ryankan (tres tiles de dos en dos, como 2-4-6) espera dos tipos de tile, igual que un ryanmen. No lo rompas por un tile suelto.",
+    rule: msg("Un ryankan (tres tiles de dos en dos, como 2-4-6) espera dos tipos de tile, igual que un ryanmen. No lo rompas por un tile suelto."),
     shanten: 1,
     build: (rng) => {
       const s = suit(rng);
@@ -148,7 +149,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   kuttsuki: {
-    rule: "Con tres grupos y la pareja, el último grupo saldrá de un tile suelto. Quédate con los más centrales y corta el que menos conecta.",
+    rule: msg("Con tres grupos y la pareja, el último grupo saldrá de un tile suelto. Quédate con los más centrales y corta el que menos conecta."),
     shanten: 1,
     build: (rng) => {
       const term = terminal(rng);
@@ -156,7 +157,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "attached-tile": {
-    rule: "Un tile pegado a un grupo (8 junto a 567) amplía las formas que acepta la mano. Un tile aislado en el borde no: córtalo primero.",
+    rule: msg("Un tile pegado a un grupo (8 junto a 567) amplía las formas que acepta la mano. Un tile aislado en el borde no: córtalo primero."),
     shanten: 1,
     build: (rng) => {
       const s = suit(rng);
@@ -171,7 +172,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "tenpai-wait": {
-    rule: "En tenpai, con el mismo shanten, elige la espera con más tiles: un ryanmen (8) antes que un kanchan o un penchan (4).",
+    rule: msg("En tenpai, con el mismo shanten, elige la espera con más tiles: un ryanmen (8) antes que un kanchan o un penchan (4)."),
     shanten: 0,
     build: (rng) => {
       const s = suit(rng);
@@ -181,7 +182,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "ryanmen-vs-shanpon": {
-    rule: "Dos parejas en tenpai (shanpon) esperan como mucho 4 tiles. Si puedes convertir una en ryanmen, normalmente esperas más.",
+    rule: msg("Dos parejas en tenpai (shanpon) esperan como mucho 4 tiles. Si puedes convertir una en ryanmen, normalmente esperas más."),
     shanten: 0,
     build: (rng) => {
       const s = suit(rng);
@@ -191,7 +192,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   nobetan: {
-    rule: "Cuatro tiles seguidos (3-4-5-6) son una espera nobetan: esperan los dos extremos. Quédate con ellos y corta el tile suelto.",
+    rule: msg("Cuatro tiles seguidos (3-4-5-6) son una espera nobetan: esperan los dos extremos. Quédate con ellos y corta el tile suelto."),
     shanten: 0,
     build: (rng) => {
       const s = suit(rng);
@@ -201,7 +202,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   sanmenchan: {
-    rule: "Cinco tiles seguidos con pareja aparte (2-3-4-5-6) esperan tres tipos: el sanmenchan. Es la mejor espera habitual.",
+    rule: msg("Cinco tiles seguidos con pareja aparte (2-3-4-5-6) esperan tres tipos: el sanmenchan. Es la mejor espera habitual."),
     shanten: 0,
     build: (rng) => {
       const s = suit(rng);
@@ -214,7 +215,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "shape-3334": {
-    rule: "Tres iguales más uno al lado (3-3-3-4) esperan tres tipos: el de al lado para la pareja y los dos que completan la secuencia.",
+    rule: msg("Tres iguales más uno al lado (3-3-3-4) esperan tres tipos: el de al lado para la pareja y los dos que completan la secuencia."),
     shanten: 0,
     build: (rng) => {
       const s = suit(rng);
@@ -226,7 +227,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   "shape-1113": {
-    rule: "Tres iguales más uno a dos de distancia (1-1-1-3) esperan dos tipos: el de en medio (kanchan) y el suelto para la pareja.",
+    rule: msg("Tres iguales más uno a dos de distancia (1-1-1-3) esperan dos tipos: el de en medio (kanchan) y el suelto para la pareja."),
     shanten: 0,
     build: (rng) => {
       const s = suit(rng);
@@ -238,7 +239,7 @@ export const PRACTICE: Record<string, Practice> = {
     },
   },
   chiitoitsu: {
-    rule: "Con cinco o más parejas, piensa en chiitoitsu: conserva las parejas y corta los tiles sueltos que menos copias tienen disponibles.",
+    rule: msg("Con cinco o más parejas, piensa en chiitoitsu: conserva las parejas y corta los tiles sueltos que menos copias tienen disponibles."),
     shanten: 1,
     build: (rng) => {
       const kinds = new Set<Tile>();

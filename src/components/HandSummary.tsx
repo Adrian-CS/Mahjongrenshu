@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { GameState, Match, SEAT_NAMES, handResult, kyokuName, nextHandCounters, placements, roundOf, seatWindOf } from "@/lib/mahjong";
+import { useT } from "@/lib/i18n/I18nProvider";
 import { reducedMotion } from "./motion";
 
 const WIND_JP = ["東", "南", "西", "北"];
@@ -28,24 +29,25 @@ function useCountUp(from: number, to: number, delay: number, duration: number): 
 }
 
 function Row({ seat, wind, before, after, place, dealer }: { seat: number; wind: number; before: number; after: number; place: number; dealer: boolean }) {
+  const { t, locale } = useT();
   const value = useCountUp(before, after, 500, 1100);
   const delta = after - before;
   return (
-    <div className={`flex h-full items-center gap-3 rounded-xl px-3 ${seat === 0 ? "bg-ok-bg ring-2 ring-[var(--accent)]/40" : "bg-surface-2"}`}>
-      <span className={`flex w-12 shrink-0 justify-center rounded-lg py-1 font-serif text-sm font-bold transition-colors duration-500 short:w-10 short:text-xs ${PLACE_TONE[place]}`}>
+    <div className={`flex h-full items-center gap-2 rounded-xl px-2.5 sm:gap-3 sm:px-3 ${seat === 0 ? "bg-ok-bg ring-2 ring-[var(--accent)]/40" : "bg-surface-2"}`}>
+      <span className={`flex w-11 shrink-0 justify-center rounded-lg py-1 font-serif text-sm font-bold transition-colors duration-500 short:w-10 short:text-xs ${PLACE_TONE[place]}`}>
         {PLACE_JP[place]}
       </span>
-      <b className={`font-serif text-lg short:text-base ${dealer ? "text-accent" : ""}`} title={dealer ? "dealer" : undefined}>
+      <b className={`font-serif text-lg short:text-base ${dealer ? "text-accent" : ""}`} title={dealer ? t("dealer") : undefined}>
         {WIND_JP[wind]}
       </b>
-      <span className="min-w-0 flex-1 truncate">{seat === 0 ? "Tú" : SEAT_NAMES[seat]}</span>
+      <span className="min-w-0 flex-1 truncate">{t(SEAT_NAMES[seat])}</span>
       {delta !== 0 && (
-        <b className={`rounded-full px-2 py-0.5 text-sm tabular-nums short:text-xs ${delta > 0 ? "bg-ok-bg text-ok" : "bg-ng-bg text-ng"}`}>
+        <b className={`shrink-0 rounded-full px-2 py-0.5 text-sm tabular-nums short:text-xs ${delta > 0 ? "bg-ok-bg text-ok" : "bg-ng-bg text-ng"}`}>
           {delta > 0 ? "+" : ""}
-          {delta.toLocaleString("es-ES")}
+          {delta.toLocaleString(locale)}
         </b>
       )}
-      <b className="w-20 text-right font-serif text-xl tabular-nums short:text-lg">{value.toLocaleString("es-ES")}</b>
+      <b className="min-w-[4.2em] shrink-0 text-right font-serif text-xl tabular-nums short:text-lg">{value.toLocaleString(locale)}</b>
     </div>
   );
 }
@@ -75,6 +77,8 @@ export function HandSummary({
   const placeBefore = placements(before, match.config);
   const placeAfter = placements(after, match.config);
   const next = nextHandCounters(match.config, hand, result);
+  const { t } = useT();
+  const roundName = (kyoku: number, honba: number) => `${kyokuName(kyoku)}${honba > 0 ? ` ${honba}本場` : ""}`;
 
   // The rows start in the old standings and move to the new ones as the points change.
   const [moved, setMoved] = useState(false);
@@ -88,12 +92,11 @@ export function HandSummary({
     <section className="card mx-auto w-full max-w-xl space-y-4 p-5 short:space-y-2 short:p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="font-serif text-xl font-bold tracking-wide short:text-lg">
-          {kyokuName(hand.kyoku)}
-          {hand.honba > 0 && ` ${hand.honba}本場`} · Puntuación
+          {t("{round} · Puntuación", { round: roundName(hand.kyoku, hand.honba) })}
         </h2>
         <span className="text-sm text-muted short:text-xs">
-          {next ? `Siguiente: ${kyokuName(next.kyoku)}${next.honba > 0 ? ` ${next.honba}本場` : ""}` : "Última mano: fin de la partida"}
-          {result.sticks > 0 && ` · ${result.sticks} × 1000 siguen en la mesa`}
+          {next ? t("Siguiente: {round}", { round: roundName(next.kyoku, next.honba) }) : t("Última mano: fin de la partida")}
+          {result.sticks > 0 && ` · ${t("{n} × 1000 siguen en la mesa", { n: result.sticks })}`}
         </span>
       </div>
       <div className="relative h-[14.5rem] short:h-[10.5rem]">
@@ -109,11 +112,11 @@ export function HandSummary({
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" autoFocus onClick={onNext} className="btn btn-primary">
-          {next ? "Siguiente mano →" : "Ver resultado final →"}
+          {next ? t("Siguiente mano →") : t("Ver resultado final →")}
         </button>
         <label className="ml-auto flex items-center gap-2 text-sm text-muted short:text-xs">
           <input type="checkbox" checked={skip} onChange={(e) => onSkipChange(e.target.checked)} className="size-4 accent-[var(--accent)]" />
-          Saltar esta pantalla en las próximas manos
+          {t("Saltar esta pantalla en las próximas manos")}
         </label>
       </div>
     </section>

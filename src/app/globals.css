@@ -119,6 +119,11 @@ body {
   outline-offset: 2px;
 }
 
+/* Waiting to render in the chosen language (see app/layout.tsx). */
+html[data-i18n-pending] body {
+  visibility: hidden;
+}
+
 @layer components {
   /* ---- Surfaces ---- */
   .card {

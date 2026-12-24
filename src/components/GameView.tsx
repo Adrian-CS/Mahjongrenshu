@@ -24,10 +24,12 @@ import {
   playerRonScore,
   playerWon,
   sortTiles,
-  tileName,
+  tileNameKey,
   toCounts,
   waits,
 } from "@/lib/mahjong";
+import { type Translator, useT } from "@/lib/i18n/I18nProvider";
+import { msg } from "@/lib/i18n/msg";
 import { HandRow } from "./HandRow";
 import { type TableEnter, reducedMotion, tableEnter, tableOf, takeDiscardRect } from "./motion";
 import { Mascot, Stamp } from "./Mascot";
@@ -104,7 +106,28 @@ export function asProblem(d: DiscardDecision) {
   return { hand: sorted.slice(0, -1), draw: sorted[sorted.length - 1] };
 }
 
-export const CALL_LABEL = (o: CallOption) => (o.type === "pon" ? "Pon" : o.type === "minkan" ? "Kan" : "Chi");
+/** Romaji under the kana on the call buttons; a translation key elsewhere (`t(CALL_LABEL(o))`). */
+export const CALL_LABEL = (o: CallOption) => (o.type === "pon" ? msg("Pon") : o.type === "minkan" ? msg("Kan") : msg("Chi"));
+
+/** Lists in running text, joined pairwise ("1m o 2m o 3m"). */
+export const orList = (t: Translator, items: string[]) => (items.length ? items.reduce((a, b) => t("{a} o {b}", { a, b })) : "");
+export const andList = (t: Translator, items: string[]) => (items.length ? items.reduce((a, b) => t("{a} y {b}", { a, b })) : "");
+export const norList = (t: Translator, items: string[]) => (items.length ? items.reduce((a, b) => t("{a} ni {b}", { a, b })) : "");
+export const commaList = (t: Translator, items: string[]) => (items.length ? items.reduce((a, b) => t("{a}, {b}", { a, b })) : "");
+/** A tile's name in the interface language ("3m", "Chun"...). */
+export const tileText = (t: Translator, tile: Tile) => t(tileNameKey(tile));
+
+/** The limit of a winning hand ("Mangan", "2× yakuman"...) in the interface language. */
+export function limitText(t: Translator, score: HandScore): string {
+  if (score.yakuman > 1) return t("{n}× yakuman", { n: score.yakuman });
+  return score.limit ? t(score.limit) : "";
+}
+
+/** The ron you let pass for want of yaku. */
+export function missedRonText(t: Translator, missed: { from: number; tile: Tile }[]): string {
+  const discards = andList(t, missed.map((m) => t("{seat} descartó {tile}", { seat: t(SEAT_NAMES[m.from]), tile: tileText(t, m.tile) })));
+  return t("{discards}, que completaba tu mano, pero sin yaku no puedes hacer ron (y dejarlo pasar te deja en furiten hasta tu próximo descarte).", { discards });
+}
 
 export function MeldRow({ melds, size = "sm" }: { melds: Meld[]; size?: "xs" | "sm" | "md" }) {
   if (melds.length === 0) return null;
@@ -168,6 +191,7 @@ function Arrive({ delay, fly, className, style, title, children }: { delay: numb
 }
 
 function BoardRiver({ river, misses, delays, own }: { river: TableView["seats"][number]["river"]; misses?: boolean[]; delays?: (number | null)[]; own: boolean }) {
+  const { t } = useT();
   const rows = [river.slice(0, 6), river.slice(6, 12), river.slice(12)];
   return (
     <div className="absolute flex flex-col" style={{ left: u(6), top: u(12.45) }}>
@@ -175,7 +199,7 @@ function BoardRiver({ river, misses, delays, own }: { river: TableView["seats"][
         <div key={r} className="flex items-center" style={{ height: u(4 / 3) }}>
           {row.map((d, k) => {
             const i = r * 6 + k;
-            const title = `${tileName(d.tile)}${d.riichi ? " · riichi" : ""}${d.called ? " · cantado" : ""}`;
+            const title = [tileText(t, d.tile), ...(d.riichi ? [t("riichi")] : []), ...(d.called ? [t("cantado")] : [])].join(" · ");
             const tile = <TileDisplay tile={d.tile} size="board" state={misses?.[i] === false ? "miss" : "idle"} />;
             const delay = delays?.[i] ?? null;
             const fly = own && delay === 0;
@@ -212,25 +236,26 @@ function SeatLayer({ table, seat, results, payments, enter }: { table: TableView
   const pay = payments?.[seat] ?? 0;
   const wind = (seat - table.dealer + 4) % 4;
   const concealed = Math.max(0, 13 - 3 * s.melds.length);
+  const { t, locale } = useT();
   return (
     <div className="pointer-events-none absolute inset-0" style={{ transform: `rotate(${-90 * seat}deg)` }}>
       <div
         className="absolute flex items-center justify-center leading-none tabular-nums"
         style={{ left: u(7.1), width: u(3.8), top: u(10.5), height: u(1.45), gap: u(0.25), fontSize: u(0.6) }}
-        title={`${SEAT_NAMES[seat]} · ${WIND_JP[wind]}`}
+        title={`${t(SEAT_NAMES[seat])} · ${WIND_JP[wind]}`}
       >
         <b className={`font-serif ${wind === 0 ? "text-[#ff8a74]" : "text-white"}`} style={{ fontSize: u(0.8) }}>
           {WIND_JP[wind]}
         </b>
         <span className="flex flex-col items-start" style={{ gap: u(0.08) }}>
-          <span className={seat === 0 ? "font-bold text-[#ffd27a]" : "text-[#d6e2dc]"}>{(table.points[seat] + pay).toLocaleString("es-ES")}</span>
+          <span className={seat === 0 ? "font-bold text-[#ffd27a]" : "text-[#d6e2dc]"}>{(table.points[seat] + pay).toLocaleString(locale)}</span>
           {pay !== 0 && (
-            <b className={pay > 0 ? "text-[#9fe3b8]" : "text-[#ffb4a8]"} style={{ fontSize: u(0.5) }}>{`${pay > 0 ? "+" : ""}${pay.toLocaleString("es-ES")}`}</b>
+            <b className={pay > 0 ? "text-[#9fe3b8]" : "text-[#ffb4a8]"} style={{ fontSize: u(0.5) }}>{`${pay > 0 ? "+" : ""}${pay.toLocaleString(locale)}`}</b>
           )}
         </span>
       </div>
       {s.riichi && (
-        <span className="absolute rounded-full bg-white shadow" style={{ left: u(7.6), width: u(2.8), top: u(12.1), height: u(0.22) }} title="riichi">
+        <span className="absolute rounded-full bg-white shadow" style={{ left: u(7.6), width: u(2.8), top: u(12.1), height: u(0.22) }} title={t("riichi")}>
           <span className="absolute top-1/2 left-1/2 -translate-1/2 rounded-full bg-[#c23b2c]" style={{ width: u(0.16), height: u(0.16) }} />
         </span>
       )}
@@ -238,7 +263,7 @@ function SeatLayer({ table, seat, results, payments, enter }: { table: TableView
       {seat !== 0 && (
         <div className="absolute inset-x-0 flex items-end justify-center" style={{ top: u(16.6), height: u(1.3), gap: u(0.5) }}>
           <span className="max-w-[20%] truncate text-felt-muted" style={{ fontSize: u(0.55) }}>
-            {SEAT_NAMES[seat]}
+            {t(SEAT_NAMES[seat])}
           </span>
           <span className="flex" style={{ gap: u(0.04) }}>
             {Array.from({ length: concealed }, (_, i) => (
@@ -321,9 +346,10 @@ export function Table({
 }
 
 export function ScoreBreakdown({ score }: { score: HandScore }) {
-  const items = score.yaku.map((y) => `${y.name} · ${y.han >= 13 ? "yakuman" : `${y.han} han`}`);
-  if (score.dora > 0) items.push(`Dora · ${score.dora}`);
-  if (score.uraDora > 0) items.push(`Ura dora · ${score.uraDora}`);
+  const { t } = useT();
+  const items = score.yaku.map((y) => (y.han >= 13 ? t("{yaku} · yakuman", { yaku: t(y.name) }) : t("{yaku} · {han} han", { yaku: t(y.name), han: y.han })));
+  if (score.dora > 0) items.push(t("Dora · {n}", { n: score.dora }));
+  if (score.uraDora > 0) items.push(t("Ura dora · {n}", { n: score.uraDora }));
   const han = score.han + score.dora + score.uraDora;
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -333,8 +359,8 @@ export function ScoreBreakdown({ score }: { score: HandScore }) {
         </span>
       ))}
       <b className="ml-1">
-        → {score.yakuman ? score.limit : `${han} han ${score.fu} fu`}
-        {score.limit && !score.yakuman ? ` (${score.limit})` : ""}
+        → {score.yakuman ? limitText(t, score) : t("{han} han {fu} fu", { han, fu: score.fu })}
+        {score.limit && !score.yakuman ? ` (${limitText(t, score)})` : ""}
       </b>
     </div>
   );
@@ -358,6 +384,7 @@ export function WaitsInfo({
   seatWind?: Tile;
   roundWind?: Tile;
 }) {
+  const { t } = useT();
   const ws = waits(hand, melds.length);
   if (ws.length === 0) return null;
   const furiten = ws.some((w) => river.includes(w));
@@ -365,40 +392,44 @@ export function WaitsInfo({
   const scores = ws.map((w) => playerRonScore(hand, melds, w, riichi, dora, seatWind, roundWind));
   return (
     <div className="felt-chip flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-1 text-xs">
-      <span className="font-semibold">Tenpai · esperas:</span>
+      <span className="font-semibold">{t("Tenpai · esperas:")}</span>
       {ws.map((w, i) => {
-        const yaku = scores[i]?.yaku.map((y) => y.name).join(", ");
+        const yaku = commaList(t, scores[i]?.yaku.map((y) => t(y.name)) ?? []);
         return (
           <span key={w} className="flex items-center gap-1">
             <TileDisplay tile={w} size="sm" />
-            {furiten ? "solo tsumo (furiten)" : yaku ? `ron: ${yaku}` : closedHand ? "sin yaku: solo tsumo" : "sin yaku: no puedes ganar"}
+            {furiten ? t("solo tsumo (furiten)") : yaku ? t("ron: {yaku}", { yaku }) : closedHand ? t("sin yaku: solo tsumo") : t("sin yaku: no puedes ganar")}
           </span>
         );
       })}
-      {!riichi && !furiten && closedHand && scores.some((s) => !s?.yaku.length) && <span className="opacity-80">Con riichi, cualquier espera vale para ron.</span>}
+      {!riichi && !furiten && closedHand && scores.some((s) => !s?.yaku.length) && <span className="opacity-80">{t("Con riichi, cualquier espera vale para ron.")}</span>}
     </div>
   );
 }
 
-export function outcomeText(o: Outcome): { title: string; detail: string } {
+/** Title and line for the end of a hand, in the interface language of `t`. */
+export function outcomeText(o: Outcome, t: Translator): { title: string; detail: string } {
+  const seat = (s: number) => t(SEAT_NAMES[s]);
   if (o.kind === "exhausted") {
-    const tenpai = o.tenpai.map((t, s) => (t ? SEAT_NAMES[s] : null)).filter(Boolean);
-    return { title: "Ryuukyoku", detail: `Se agota el muro. En tenpai: ${tenpai.join(", ") || "nadie"}.` };
+    const tenpai = o.tenpai.flatMap((ready, s) => (ready ? [seat(s)] : []));
+    return { title: t("Ryuukyoku"), detail: t("Se agota el muro. En tenpai: {seats}.", { seats: commaList(t, tenpai) || t("nadie") }) };
   }
+  const tile = tileText(t, o.winTile);
   if (o.winner === 0) {
     return {
-      title: o.from === null ? "¡Tsumo!" : "¡Ron!",
-      detail: o.from === null ? `Completas la mano robando ${tileName(o.winTile)}.` : `${SEAT_NAMES[o.from]} descarta ${tileName(o.winTile)} y completa tu mano.`,
+      title: o.from === null ? t("¡Tsumo!") : t("¡Ron!"),
+      detail: o.from === null ? t("Completas la mano robando {tile}.", { tile }) : t("{seat} descarta {tile} y completa tu mano.", { seat: seat(o.from), tile }),
     };
   }
-  if (o.from === 0) return { title: "Has dado ron", detail: `Tu ${tileName(o.winTile)} completa la mano de ${SEAT_NAMES[o.winner]}.` };
+  if (o.from === 0) return { title: t("Has dado ron"), detail: t("Tu {tile} completa la mano de {seat}.", { tile, seat: seat(o.winner) }) };
   return {
-    title: `${SEAT_NAMES[o.winner]} hace ${o.from === null ? "tsumo" : "ron"}`,
-    detail: o.from === null ? "Un rival gana antes que tú." : `Gana con el descarte de ${SEAT_NAMES[o.from]}.`,
+    title: o.from === null ? t("{seat} hace tsumo", { seat: seat(o.winner) }) : t("{seat} hace ron", { seat: seat(o.winner) }),
+    detail: o.from === null ? t("Un rival gana antes que tú.") : t("Gana con el descarte de {seat}.", { seat: seat(o.from) }),
   };
 }
 
 export function ActionList({ actions, results }: { actions: Action[]; results?: boolean[] }) {
+  const { t } = useT();
   let n = 0;
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs">
@@ -414,13 +445,13 @@ export function ActionList({ actions, results }: { actions: Action[]; results?: 
         if (a.type === "kan") {
           return (
             <span key={i} className="tag bg-[#6a3fa3] text-white">
-              kan {tileName(a.tile)}
+              {t("kan {tile}", { tile: tileText(t, a.tile) })}
             </span>
           );
         }
         return a.option ? (
           <span key={i} className="tag bg-sky text-white">
-            {CALL_LABEL(a.option)}
+            {t(CALL_LABEL(a.option))}
           </span>
         ) : null;
       })}
@@ -463,6 +494,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
   const [dealing, setDealing] = useState(false);
   /** The player pressed "Riichi": the next discard declares it. */
   const [armed, setArmed] = useState(false);
+  const { t, locale } = useT();
 
   const deal = () => {
     setArmed(false);
@@ -505,14 +537,14 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
     return { ...current, enter, evaluation, problem: asProblem(d) };
   }, [state]);
 
-  if (!state || !view || dealing) return <p className="text-muted">Repartiendo…</p>;
+  if (!state || !view || dealing) return <p className="text-muted">{t("Repartiendo…")}</p>;
 
   const { game, actions, results, chosenIndex } = state;
   const correctCount = results.filter(Boolean).length;
   const act = (action: Action) => setState({ ...state, actions: [...actions, action], chosenIndex: null });
   const newGameButton = (
     <button type="button" onClick={deal} className="btn btn-ghost btn-sm">
-      Nueva partida
+      {t("Nueva partida")}
     </button>
   );
 
@@ -520,11 +552,17 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
   if (view.outcome) {
     const o = view.outcome;
     const won = playerWon(o);
-    const { title, detail } = outcomeText(o);
+    const { title, detail } = outcomeText(o, t);
     const par = game.parOutcome;
-    const parText =
+    const parVars =
       par.kind === "win"
-        ? `${par.from === null ? "tsumo" : "ron"} en tu turno ${par.turn} (${par.score.yaku.map((y) => y.name).join(", ")}), ${par.payments[0] > 0 ? "+" : ""}${par.payments[0]} puntos`
+        ? { turn: par.turn, yaku: commaList(t, par.score.yaku.map((y) => t(y.name))), points: `${par.payments[0] > 0 ? "+" : ""}${par.payments[0]}` }
+        : null;
+    const parText =
+      par.kind === "win" && parVars
+        ? par.from === null
+          ? t("tsumo en tu turno {turn} ({yaku}), {points} puntos", parVars)
+          : t("ron en tu turno {turn} ({yaku}), {points} puntos", parVars)
         : "";
     const myMelds = view.table.seats[0].melds;
     return (
@@ -533,13 +571,13 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
         <div className="felt space-y-3 px-2 py-4 sm:px-4">
           {o.kind === "win" && (
             <div className="space-y-1 text-center text-sm">
-              <p>{o.winner === 0 ? "Tu mano ganadora" : `Mano ganadora de ${SEAT_NAMES[o.winner]}`}</p>
+              <p>{o.winner === 0 ? t("Tu mano ganadora") : t("Mano ganadora de {seat}", { seat: t(SEAT_NAMES[o.winner]) })}</p>
               <HandTiles closed={o.closed} melds={o.melds} winTile={o.winTile} won={won} />
             </div>
           )}
           {!won && (
             <div className="space-y-1 text-center text-sm">
-              <p>Tu mano final · {shantenLabel(calculateShanten(toCounts(o.hands[0]), myMelds.length))}</p>
+              <p>{t("Tu mano final · {shanten}", { shanten: shantenLabel(calculateShanten(toCounts(o.hands[0]), myMelds.length)) })}</p>
               <HandTiles closed={o.hands[0]} melds={myMelds} />
             </div>
           )}
@@ -561,34 +599,36 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
             <div className="text-right">
               <p className={`font-serif text-3xl font-extrabold tabular-nums ${o.payments[0] > 0 ? "text-accent" : o.payments[0] < 0 ? "text-muted" : ""}`}>
                 {o.payments[0] > 0 ? "+" : ""}
-                {o.payments[0].toLocaleString("es-ES")}
+                {o.payments[0].toLocaleString(locale)}
               </p>
-              {o.kind === "win" && o.score.limit && <p className="text-sm text-muted">{o.score.limit}</p>}
+              {o.kind === "win" && o.score.limit && <p className="text-sm text-muted">{limitText(t, o.score)}</p>}
             </div>
             <button type="button" onClick={deal} autoFocus className="btn btn-primary w-full sm:w-auto">
-              Nueva partida →
+              {t("Nueva partida →")}
             </button>
           </div>
           <Mascot>
             {won
-              ? `¡Lo conseguiste! ${o.payments[0] > 0 ? `+${o.payments[0]} puntos` : ""} 💮`
+              ? o.payments[0] > 0
+                ? t("¡Lo conseguiste! +{points} puntos 💮", { points: o.payments[0] })
+                : t("¡Lo conseguiste! 💮")
               : o.kind === "exhausted"
-                ? "Nadie gana esta vez. ¡A por la siguiente!"
+                ? t("Nadie gana esta vez. ¡A por la siguiente!")
                 : o.from === 0
-                  ? "¡Auch! Ese descarte le venía bien a un rival."
-                  : "Un rival se ha adelantado. Mira la ruta óptima abajo."}{" "}
-            Descartes óptimos: {correctCount} de {results.length}.
+                  ? t("¡Auch! Ese descarte le venía bien a un rival.")
+                  : t("Un rival se ha adelantado. Mira la ruta óptima abajo.")}{" "}
+            {t("Descartes óptimos: {n} de {total}.", { n: correctCount, total: results.length })}
           </Mascot>
-          <p className="text-sm text-muted">Ruta óptima (eficiencia, riichi en tenpai, sin llamadas): {parText}</p>
+          <p className="text-sm text-muted">{t("Ruta óptima (eficiencia, riichi en tenpai, sin llamadas): {route}", { route: parText })}</p>
         </div>
 
         <div className="card space-y-2 p-4">
-          <p className="text-sm font-semibold">Tus decisiones</p>
+          <p className="text-sm font-semibold">{t("Tus decisiones")}</p>
           <ActionList actions={actions} results={results} />
-          <p className="pt-2 text-sm font-semibold">Ruta óptima (mismo muro)</p>
+          <p className="pt-2 text-sm font-semibold">{t("Ruta óptima (mismo muro)")}</p>
           <ActionList actions={game.parActions} />
           <p className="text-xs text-muted">
-            Los rivales juegan siempre igual: si haces lo mismo, la mano se repite. Tus llamadas cambian el orden de los robos y, con él, la mano.
+            {t("Los rivales juegan siempre igual: si haces lo mismo, la mano se repite. Tus llamadas cambian el orden de los robos y, con él, la mano.")}
           </p>
         </div>
       </section>
@@ -599,11 +639,9 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
   const header = (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-sm text-felt-muted short:hidden">
       <span className="font-serif text-lg tracking-widest text-white">東一局</span>
-      <span>eres el Este</span>
-      <span>
-        Óptimos {correctCount}/{results.length}
-      </span>
-      {view.evaluation && <span>Mano: {shantenLabel(view.evaluation.shanten)} tras el mejor descarte</span>}
+      <span>{t("eres el Este")}</span>
+      <span>{t("Óptimos {n}/{total}", { n: correctCount, total: results.length })}</span>
+      {view.evaluation && <span>{t("Mano: {shanten} tras el mejor descarte", { shanten: shantenLabel(view.evaluation.shanten) })}</span>}
     </div>
   );
   // Phone held sideways: these controls stack in the felt left of the board.
@@ -611,26 +649,21 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
     <div className="side-bar hidden short:block">
       <div className="flex gap-1.5 text-xs">
         {modeSwitch}
-        <span className="chip font-serif">東一局 · eres 東</span>
-        <span className="chip">
-          Óptimos {correctCount}/{results.length}
-        </span>
-        {view.evaluation && <span className="text-muted">{shantenLabel(view.evaluation.shanten)} tras el mejor corte</span>}
+        <span className="chip font-serif">{t("東一局 · eres 東")}</span>
+        <span className="chip">{t("Óptimos {n}/{total}", { n: correctCount, total: results.length })}</span>
+        {view.evaluation && <span className="text-muted">{t("{shanten} tras el mejor corte", { shanten: shantenLabel(view.evaluation.shanten) })}</span>}
         {newGameButton}
       </div>
     </div>
   );
   const furiten = d.kind === "discard" && d.furiten ? (
     <p className="text-center text-sm">
-      <span className="tag bg-ng text-white">Furiten: solo puedes ganar por tsumo</span>
+      <span className="tag bg-ng text-white">{t("Furiten: solo puedes ganar por tsumo")}</span>
     </p>
   ) : null;
   const missed =
     d.missedRon.length > 0 ? (
-      <p className="rounded-xl bg-ng-bg px-3 py-2 text-sm text-ng">
-        {d.missedRon.map((m) => `${SEAT_NAMES[m.from]} descartó ${tileName(m.tile)}`).join(" y ")}, que completaba tu mano, pero sin yaku no puedes hacer ron (y dejarlo
-        pasar te deja en furiten hasta tu próximo descarte).
-      </p>
+      <p className="rounded-xl bg-ng-bg px-3 py-2 text-sm text-ng">{missedRonText(t, d.missedRon)}</p>
     ) : null;
 
   // ----- A call on a rival's discard -----
@@ -647,7 +680,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
           <HandTiles closed={d.hand} melds={d.melds} />
           <div className="flex flex-wrap items-center justify-center gap-2 text-sm short:flex-nowrap short:gap-1.5 short:text-xs">
             <span className="flex items-center gap-1">
-              {SEAT_NAMES[d.from]} descarta <TileDisplay tile={d.tile} size="md" />
+              {t.rich("{seat} descarta {tile}", { seat: t(SEAT_NAMES[d.from]), tile: <TileDisplay tile={d.tile} size="md" /> })}
             </span>
             {d.options.map((o, i) => (
               <button
@@ -665,12 +698,12 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
             ))}
             <button type="button" autoFocus onClick={() => act({ type: "call", option: null })} className="btn btn-call btn-pass">
               <span className="kanji">見送り</span>
-              <span className="es">Pasar</span>
+              <span className="es">{t("Pasar")}</span>
             </button>
           </div>
           </div>
           <p className="text-center text-xs text-felt-muted short:hidden">
-            Llamar abre la mano: pierdes riichi, menzen tsumo, pinfu… y sin otro yaku no podrás ganar. La ruta óptima no llama.
+            {t("Llamar abre la mano: pierdes riichi, menzen tsumo, pinfu… y sin otro yaku no podrás ganar. La ruta óptima no llama.")}
           </p>
         </div>
         </div>
@@ -717,7 +750,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
           {missed}
           {chosenIndex === null && d.forbidden.length > 0 && (
             <p className="text-center text-sm text-felt-muted">
-              Kuikae: tras la llamada no puedes descartar {d.forbidden.map(tileName).join(" ni ")}.
+              {t("Kuikae: tras la llamada no puedes descartar {tiles}.", { tiles: norList(t, d.forbidden.map((x) => tileText(t, x))) })}
             </p>
           )}
           {heldAfter && (
@@ -732,8 +765,14 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
           {chosen && correct !== null && (
             <p className="hidden rounded-xl bg-black/25 px-2 py-1.5 short:block">
               {correct ? "✓ " : "✗ "}
-              {tileName(chosen.discard)}: {chosen.ukeire.total} tiles útiles
-              {!correct && ` · mejor: ${evaluation.bestDiscards.map(tileName).join(" o ")} (${evaluation.options[0].ukeire.total})`}. Detalles abajo.
+              {correct
+                ? t("{tile}: {n} tiles útiles. Detalles abajo.", { tile: tileText(t, chosen.discard), n: chosen.ukeire.total })
+                : t("{tile}: {n} tiles útiles · mejor: {best} ({bestN}). Detalles abajo.", {
+                    tile: tileText(t, chosen.discard),
+                    n: chosen.ukeire.total,
+                    best: orList(t, evaluation.bestDiscards.map((x) => tileText(t, x))),
+                    bestN: evaluation.options[0].ukeire.total,
+                  })}
             </p>
           )}
         </div>
@@ -756,7 +795,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
         </div>
         {chosenIndex !== null && (
           <button type="button" onClick={() => setState({ ...state, chosenIndex: null })} className="btn btn-primary btn-sm hidden shrink-0 self-center short:inline-flex">
-            Siguiente →
+            {t("Siguiente →")}
           </button>
         )}
         {chosenIndex === null && (d.riichiTiles.length > 0 || d.kanOptions.length > 0) && (
@@ -764,7 +803,7 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
             {d.riichiTiles.length > 0 && (
               <button type="button" onClick={() => setArmed(!armed)} aria-pressed={armed} className={`btn btn-call btn-riichi ${armed ? "on" : ""}`}>
                 <span className="kanji">立直</span>
-                <span className="es">{armed ? "Elige el descarte" : "Riichi"}</span>
+                <span className="es">{armed ? t("Elige el descarte") : "Riichi"}</span>
               </button>
             )}
             {d.kanOptions.map((k) => (
@@ -776,11 +815,15 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
               >
                 <span className="kanji">カン</span>
                 <span className="es flex items-center gap-1">
-                  {k.kind === "ankan" ? "Cerrado" : "Añadido"} <TileDisplay tile={k.tile} size="xs" />
+                  {k.kind === "ankan" ? t("Cerrado") : t("Añadido")} <TileDisplay tile={k.tile} size="xs" />
                 </span>
               </button>
             ))}
-            {armed && <span className="w-full text-center text-felt-muted short:hidden">Descartes que te dejan tenpai: {d.riichiTiles.map(tileName).join(", ")}. Después robas y descartas solo.</span>}
+            {armed && (
+              <span className="w-full text-center text-felt-muted short:hidden">
+                {t("Descartes que te dejan tenpai: {tiles}. Después robas y descartas solo.", { tiles: commaList(t, d.riichiTiles.map((x) => tileText(t, x))) })}
+              </span>
+            )}
           </div>
         )}
         </div>
@@ -796,14 +839,14 @@ export function GameView({ difficultyId, modeSwitch }: { difficultyId: string; m
           explanation={explanation}
           lesson={null}
           lessonStep={0}
-          nextLabel={declaring ? "Siguiente turno (en riichi juegas solo) →" : "Siguiente turno →"}
+          nextLabel={declaring ? t("Siguiente turno (en riichi juegas solo) →") : t("Siguiente turno →")}
           generating={false}
           onNext={() => setState({ ...state, chosenIndex: null })}
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted">
-            Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku; los rivales también pueden ganar con tu descarte. El ukeire descuenta todos los tiles a la vista.
+            {t("Pulsa el tile que quieres descartar. Tsumo y ron se declaran solos si tienes yaku; los rivales también pueden ganar con tu descarte. El ukeire descuenta todos los tiles a la vista.")}
           </p>
           {newGameButton}
         </div>

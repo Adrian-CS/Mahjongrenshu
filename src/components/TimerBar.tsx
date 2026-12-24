@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 /** Countdown bar for timed mode: drains from full to empty by the deadline. */
 export function TimerBar({ deadline, seconds }: { deadline: number; seconds: number }) {
+  const { t } = useT();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 100);
@@ -13,7 +15,7 @@ export function TimerBar({ deadline, seconds }: { deadline: number; seconds: num
   const fraction = Math.min(1, left / (seconds * 1000));
   const urgent = left < 3000;
   return (
-    <div className="flex w-full items-center gap-2" role="timer" aria-label="Tiempo restante">
+    <div className="flex w-full items-center gap-2" role="timer" aria-label={t("Tiempo restante")}>
       <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/25">
         <div
           className={`h-full rounded-full transition-[width] duration-100 ease-linear ${urgent ? "bg-red-400" : "bg-gold"}`}

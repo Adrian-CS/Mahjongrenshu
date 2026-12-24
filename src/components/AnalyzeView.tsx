@@ -17,6 +17,8 @@ import {
   tileName,
   toCounts,
 } from "@/lib/mahjong";
+import { msg, type Vars } from "@/lib/i18n/core";
+import { useT } from "@/lib/i18n/I18nProvider";
 import { ExplanationPanel } from "./ExplanationPanel";
 import { HandRow } from "./HandRow";
 import { shantenLabel } from "./labels";
@@ -48,10 +50,12 @@ function loadTiles(): Tile[] {
  */
 export function AnalyzeView() {
   // Tiles in the order they were added; the last one plays the role of the draw.
+  const { t } = useT();
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [editing, setEditing] = useState(true);
   const [notation, setNotation] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // A Spanish key and its variables, translated when shown.
+  const [error, setError] = useState<{ key: string; vars?: Vars } | null>(null);
   const [selected, setSelected] = useState<Tile | null>(null);
 
   useEffect(() => {
@@ -91,10 +95,10 @@ export function AnalyzeView() {
     try {
       parsed = parseHand(notation);
     } catch {
-      return setError("No entiendo esa notación. Ejemplo: 123m456p789s1122z3z");
+      return setError({ key: msg("No entiendo esa notación. Ejemplo: {example}"), vars: { example: "123m456p789s1122z3z" } });
     }
-    if (parsed.length < 1 || parsed.length > 14) return setError(`La mano tiene ${parsed.length} tiles: usa 13 o 14.`);
-    if (Math.max(...toCounts(parsed)) > 4) return setError("Hay más de 4 copias de algún tile.");
+    if (parsed.length < 1 || parsed.length > 14) return setError({ key: msg("La mano tiene {n} tiles: usa 13 o 14."), vars: { n: parsed.length } });
+    if (Math.max(...toCounts(parsed)) > 4) return setError({ key: msg("Hay más de 4 copias de algún tile.") });
     update(parsed);
     setEditing(parsed.length < 14);
   };
@@ -120,19 +124,21 @@ export function AnalyzeView() {
               value={notation}
               onChange={(e) => setNotation(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && load()}
-              placeholder="Pega la mano: 123m456p789s1122z3z"
-              aria-label="Mano en notación"
+              placeholder={t("Pega la mano: {example}", { example: "123m456p789s1122z3z" })}
+              aria-label={t("Mano en notación")}
               className="select min-w-0 flex-1 font-mono"
             />
             <button type="button" onClick={load} className="btn btn-primary btn-sm">
-              Cargar
+              {t("Cargar")}
             </button>
           </div>
-          {error && <p className="text-sm text-ng">{error}</p>}
+          {error && <p className="text-sm text-ng">{t(error.key, error.vars)}</p>}
 
           <div>
             <p className="mb-1 text-sm text-muted">
-              Tu mano ({tiles.length}/14){tiles.length > 0 && " · toca un tile para quitarlo"}
+              {tiles.length > 0
+                ? t("Tu mano ({n}/14) · toca un tile para quitarlo", { n: tiles.length })
+                : t("Tu mano ({n}/14)", { n: tiles.length })}
             </p>
             <div className="flex min-h-12 flex-wrap gap-1 pb-1">
               {sortTiles(tiles).map((t, i) => (
@@ -142,7 +148,7 @@ export function AnalyzeView() {
           </div>
 
           <div className="space-y-1">
-            <p className="text-sm text-muted">Toca para añadir (el último que añadas hace de tsumo):</p>
+            <p className="text-sm text-muted">{t("Toca para añadir (el último que añadas hace de tsumo):")}</p>
             {SUIT_ROWS.map((row, r) => (
               <div key={r} className="flex flex-wrap gap-1 pb-1">
                 {row.map((t) => (
@@ -154,11 +160,11 @@ export function AnalyzeView() {
 
           <div className="flex flex-wrap gap-2 text-sm">
             <button type="button" onClick={() => update([])} className="btn btn-ghost btn-sm">
-              Borrar todo
+              {t("Borrar todo")}
             </button>
             {full && (
               <button type="button" onClick={() => setEditing(false)} className="btn btn-primary btn-sm">
-                Analizar
+                {t("Analizar")}
               </button>
             )}
           </div>
@@ -170,7 +176,10 @@ export function AnalyzeView() {
           <div className="table-rim w-full">
           <div className="felt px-2 py-4 sm:px-4 short:py-2">
             <p className="mb-1 text-center text-sm text-felt-muted">
-              {formatHand(tiles)} · {shantenLabel(analysis.evaluation.shanten)} tras el mejor descarte · toca un tile para ver qué pasa si lo cortas
+              {t("{hand} · {shanten} tras el mejor descarte · toca un tile para ver qué pasa si lo cortas", {
+                hand: formatHand(tiles),
+                shanten: shantenLabel(analysis.evaluation.shanten),
+              })}
             </p>
             <HandRow
               hand={analysis.problem.hand}
@@ -188,8 +197,8 @@ export function AnalyzeView() {
               <div>
                 <p className="font-serif text-lg font-bold tracking-wide">
                   {isSameValue(findOption(analysis.evaluation, discard), analysis.evaluation.options[0])
-                    ? `Mejor descarte: ${analysis.evaluation.bestDiscards.map(tileName).join(" o ")}`
-                    : `Cortando ${tileName(discard)}: no es lo mejor`}
+                    ? t("Mejor descarte: {tiles}", { tiles: analysis.evaluation.bestDiscards.map(tileName).join(t(" o ")) })
+                    : t("Cortando {tile}: no es lo mejor", { tile: tileName(discard) })}
                 </p>
                 <p className="text-sm text-muted">
                   {tileName(discard)} → {shantenLabel(explanation.chosen.shanten)}, ukeire {explanation.chosen.ukeire.total}
@@ -197,7 +206,7 @@ export function AnalyzeView() {
               </div>
               <div className="flex gap-2 text-sm">
                 <button type="button" onClick={() => setEditing(true)} className="btn btn-ghost btn-sm">
-                  Editar mano
+                  {t("Editar mano")}
                 </button>
                 <button
                   type="button"
@@ -207,7 +216,7 @@ export function AnalyzeView() {
                   }}
                   className="btn btn-primary btn-sm"
                 >
-                  Otra mano
+                  {t("Otra mano")}
                 </button>
               </div>
             </div>
@@ -223,14 +232,18 @@ export function AnalyzeView() {
 
 /** With 13 tiles there is nothing to cut yet: show how far the hand is and what improves it. */
 function ThirteenTileSummary({ tiles }: { tiles: Tile[] }) {
+  const { t } = useT();
   const counts = toCounts(tiles);
   const shanten = calculateShanten(counts);
   const ukeire = calculateUkeire(counts);
   return (
     <div className="rounded-xl bg-surface-2 p-3 text-sm">
       <p>
-        Con 13 tiles: <strong>{shantenLabel(shanten)}</strong>, {ukeire.total} tiles la mejoran ({ukeire.tiles.length} tipos). Añade el tile que
-        robas para ver qué cortar.
+        {t.rich("Con 13 tiles: {shanten}, {n} tiles la mejoran ({kinds} tipos). Añade el tile que robas para ver qué cortar.", {
+          shanten: <strong>{shantenLabel(shanten)}</strong>,
+          n: ukeire.total,
+          kinds: ukeire.tiles.length,
+        })}
       </p>
       <div className="mt-1 flex flex-wrap gap-0.5">
         {ukeire.tiles.map((u) => (

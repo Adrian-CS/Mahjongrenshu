@@ -11,6 +11,8 @@
  * count array ("counts"), which is what the shanten engine works on.
  */
 
+import { msg, tr } from "@/lib/i18n/core";
+
 export type Tile = number;
 export type Counts = number[];
 
@@ -25,11 +27,16 @@ export function tileToString(tile: Tile): string {
   return `${rank}${SUIT_CHARS[suit]}`;
 }
 
-const HONOR_NAMES = ["Este", "Sur", "Oeste", "Norte", "Haku", "Hatsu", "Chun"];
+const HONOR_NAMES = [msg("Este"), msg("Sur"), msg("Oeste"), msg("Norte"), msg("Haku"), msg("Hatsu"), msg("Chun")];
 
-/** Display name: "3m", "7s" or the honor's name ("Este", "Chun"...). */
-export function tileName(tile: Tile): string {
+/** Untranslated display name: "3m", "7s" or the honor's name key ("Este", "Chun"...), for `t(tileNameKey(tile))` in components. */
+export function tileNameKey(tile: Tile): string {
   return isHonor(tile) ? HONOR_NAMES[tile - 27] : tileToString(tile);
+}
+
+/** Display name in the current interface language: "3m", "7s" or the honor's name ("Este", "Chun"...). */
+export function tileName(tile: Tile): string {
+  return tr(tileNameKey(tile));
 }
 
 export function isHonor(tile: Tile): boolean {

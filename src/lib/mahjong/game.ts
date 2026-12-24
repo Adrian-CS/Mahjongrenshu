@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n/msg";
 import { evaluateHand } from "./evaluator";
 import { Problem, Rng, drawTiles } from "./generator";
 import { representativeDiscard } from "./review";
@@ -29,7 +30,8 @@ import { CalledMeld, HandScore, isClosedHand, meldTiles, payments, scoreHand } f
  * game can be won by playing well.
  */
 
-export const SEAT_NAMES = ["Tú", "Shimocha", "Toimen", "Kamicha"];
+/** Translated where shown: `t(SEAT_NAMES[seat])`. */
+export const SEAT_NAMES = [msg("Tú"), msg("Shimocha"), msg("Toimen"), msg("Kamicha")];
 export const LIVE_START = 52;
 export const LIVE_END = 122;
 const EAST = 27;

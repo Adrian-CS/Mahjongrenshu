@@ -1,8 +1,5 @@
-import { Tile, tileName, tileToString } from "@/lib/mahjong";
-
-export function tileLabel(tile: Tile): string {
-  return tileName(tile);
-}
+import { Tile, tileNameKey, tileToString } from "@/lib/mahjong";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 const SIZES = {
   /** Rivers on the game table: small on phones. */
@@ -43,13 +40,15 @@ interface TileDisplayProps {
  * Art: FluffyStuff/riichi-mahjong-tiles (CC0), see public/tiles/LICENSE.md.
  */
 export function TileDisplay({ tile, size = "md", state = "idle", onClick, disabled }: TileDisplayProps) {
+  const { t } = useT();
   const code = tileToString(tile);
+  const label = t(tileNameKey(tile));
   const body = (
     <span className="relative block aspect-[3/4] w-full">
       {/* eslint-disable-next-line @next/next/no-img-element -- static SVGs, no optimisation needed */}
       <img
         src={`/tiles/${code}.svg`}
-        alt={tileLabel(tile)}
+        alt={label}
         className="absolute inset-[8%] h-[84%] w-[84%]"
         draggable={false}
       />
@@ -61,7 +60,7 @@ export function TileDisplay({ tile, size = "md", state = "idle", onClick, disabl
   const className = `tile ${DEPTH[size]} ${SIZES[size]} shrink-0 transition ${STATE_CLASSES[state]}`;
   if (!onClick) {
     return (
-      <span className={`inline-block ${className}`} title={tileLabel(tile)}>
+      <span className={`inline-block ${className}`} title={label}>
         {body}
       </span>
     );
@@ -71,7 +70,7 @@ export function TileDisplay({ tile, size = "md", state = "idle", onClick, disabl
       type="button"
       onClick={onClick}
       disabled={disabled}
-      title={tileLabel(tile)}
+      title={label}
       className={`${className} cursor-pointer enabled:hover:-translate-y-2 disabled:cursor-default`}
     >
       {body}
