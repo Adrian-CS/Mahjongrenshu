@@ -1,4 +1,4 @@
-import { msg } from "@/lib/i18n/msg";
+import { msg } from "../i18n/msg";
 import { Tile, isHonor, isTerminalOrHonor, toCounts } from "./tiles";
 
 /**

@@ -5,7 +5,7 @@ import { problemTiles, representativeDiscard } from "./review";
 import { Shape, classifyTile } from "./shapes";
 import { chiitoitsuShanten, standardShanten } from "./shanten";
 import { Tile, tileName, toCounts } from "./tiles";
-import { getUiLang, msg, tr } from "@/lib/i18n/core";
+import { getUiLang, msg, tr } from "../i18n/core";
 
 /**
  * Automatic, structured explanation of a nanikiru answer: how the hand reads,

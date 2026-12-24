@@ -11,7 +11,7 @@
  * count array ("counts"), which is what the shanten engine works on.
  */
 
-import { msg, tr } from "@/lib/i18n/core";
+import { msg, tr } from "../i18n/core";
 
 export type Tile = number;
 export type Counts = number[];

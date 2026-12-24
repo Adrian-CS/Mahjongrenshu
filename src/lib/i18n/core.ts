@@ -49,9 +49,21 @@ export { msg } from "./msg";
 let current: UiLang = "es";
 const listeners = new Set<() => void>();
 
-if (typeof window !== "undefined") {
+// Typed without the DOM lib: the mahjong lib (and this file through it) is also type-checked for the
+// Cloudflare functions, which have no DOM. Absent on the server and during the static export.
+// Reading it can throw where storage is blocked.
+type KeyValueStore = { getItem(key: string): string | null; setItem(key: string, value: string): void };
+const storage = (() => {
   try {
-    const stored = window.localStorage.getItem(UI_LANG_KEY);
+    return (globalThis as { localStorage?: KeyValueStore }).localStorage;
+  } catch {
+    return undefined;
+  }
+})();
+
+if (storage) {
+  try {
+    const stored = storage.getItem(UI_LANG_KEY);
     if (isUiLang(stored)) current = stored;
   } catch {
     // Private mode: Spanish.
@@ -65,7 +77,7 @@ export function getUiLang(): UiLang {
 export function setUiLang(lang: UiLang): void {
   current = lang;
   try {
-    window.localStorage.setItem(UI_LANG_KEY, lang);
+    storage?.setItem(UI_LANG_KEY, lang);
   } catch {
     // Not persisted; still applied now.
   }

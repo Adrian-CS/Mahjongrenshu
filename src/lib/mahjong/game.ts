@@ -1,4 +1,4 @@
-import { msg } from "@/lib/i18n/msg";
+import { msg } from "../i18n/msg";
 import { evaluateHand } from "./evaluator";
 import { Problem, Rng, drawTiles } from "./generator";
 import { representativeDiscard } from "./review";
