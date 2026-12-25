@@ -10,7 +10,7 @@ import io, math, os, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
-SRC = os.environ.get("TILES_SRC", os.path.join(os.path.dirname(__file__), "tiles-src"))  # render.js output
+SRC = os.environ.get("TILES_SRC", os.path.join(os.path.dirname(__file__), "tiles-src"))  # render.mjs output
 W, H = 48, 64  # classifier input (width, height)
 CLASSES = [f"{n}{s}" for s in "mps" for n in range(10)] + [f"{n}z" for n in range(1, 8)]  # 0m = red 5m
 FONTS = ["/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"]

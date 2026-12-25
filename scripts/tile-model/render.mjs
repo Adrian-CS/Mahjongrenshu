@@ -1,6 +1,7 @@
 // Rasterise the CC0 tile SVGs (face art only; the tile body is drawn by the generator).
-const { chromium } = require('playwright');
-const fs = require('fs'), path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
 // usage: node render.js <riichi-mahjong-tiles checkout> <out dir>
 const SRC = process.argv[2], OUT = process.argv[3];
 const MAP = { Man: 'm', Pin: 'p', Sou: 's' };

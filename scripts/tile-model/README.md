@@ -18,7 +18,7 @@ dataset is involved.
 
 ```bash
 git clone --depth 1 https://github.com/FluffyStuff/riichi-mahjong-tiles /tmp/fluffy
-node scripts/tile-model/render.js /tmp/fluffy scripts/tile-model/tiles-src   # needs Playwright
+node scripts/tile-model/render.mjs /tmp/fluffy scripts/tile-model/tiles-src   # needs Playwright
 python3 -m venv /tmp/venv && /tmp/venv/bin/pip install jax optax pillow numpy
 cd scripts/tile-model
 for i in 1 2 3 4; do /tmp/venv/bin/python synth.py 400 $i train$i.npz & done; /tmp/venv/bin/python synth.py 100 99 val.npz; wait
