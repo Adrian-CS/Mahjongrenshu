@@ -42,3 +42,5 @@ next-env.d.ts
 
 # wrangler local state (D1 dev database)
 /.wrangler/
+scripts/tile-model/tiles-src/
+scripts/tile-model/*.npz

@@ -219,4 +219,34 @@ export const practica: Messages = {
     en: "You have {blocks} blocks in your hand and, with {called} called groups, you only need {room} more (groups and the pair). One is spare, so the weakest goes: {block}.",
     ja: "手の中にブロックが {blocks} つありますが、{called} つ副露しているので必要なのはあと {room} つ（メンツと雀頭）です。1 つ余るので、一番弱い{block}を切ります。",
   },
+  // Photo input (Analizar)
+  "Desde foto": { en: "From a photo", ja: "写真から" },
+  "Mano desde una foto": { en: "Hand from a photo", ja: "写真から手牌を読み取る" },
+  "Cancelar": { en: "Cancel", ja: "キャンセル" },
+  "Haz una foto de frente a tu mano, con todos los tiles en fila y bien iluminados, o elige una captura de pantalla.": {
+    en: "Take a photo of your hand from the front, with all the tiles in a row and well lit, or pick a screenshot.",
+    ja: "手牌を正面から、すべての牌が一列に並び明るく写るように撮影するか、スクリーンショットを選んでください。",
+  },
+  "Hacer o elegir foto": { en: "Take or choose a photo", ja: "写真を撮る・選ぶ" },
+  "Ajusta el recuadro a la mano (arrastra las esquinas) y comprueba que las líneas separan los tiles.": {
+    en: "Fit the box to the hand (drag the corners) and check that the lines separate the tiles.",
+    ja: "枠を手牌に合わせ（角をドラッグ）、線が牌を正しく区切っているか確認してください。",
+  },
+  "Tiles en la foto:": { en: "Tiles in the photo:", ja: "写っている牌の数：" },
+  "Otra foto": { en: "Another photo", ja: "別の写真" },
+  "Reconocer": { en: "Recognise", ja: "読み取る" },
+  "Reconociendo…": { en: "Recognising…", ja: "読み取り中…" },
+  "No se pudo abrir la imagen.": { en: "Couldn't open the image.", ja: "画像を開けませんでした。" },
+  "No se pudo cargar el reconocedor. Abre la app con conexión una vez para guardarlo.": {
+    en: "Couldn't load the recogniser. Open the app once with a connection so it gets saved.",
+    ja: "認識モデルを読み込めませんでした。一度オンラインでアプリを開いて保存してください。",
+  },
+  "Esto es lo que veo. Toca un tile para corregirlo; los dudosos van marcados.": {
+    en: "This is what I see. Tap a tile to fix it; the doubtful ones are highlighted.",
+    ja: "読み取り結果です。牌をタップすると修正できます。自信のない牌は色付きで表示しています。",
+  },
+  "¿Cuál es? Opciones probables:": { en: "Which is it? Likely options:", ja: "どの牌ですか？候補：" },
+  "Todos los tiles": { en: "All tiles", ja: "すべての牌" },
+  "Menos": { en: "Less", ja: "閉じる" },
+  "Usar esta mano": { en: "Use this hand", ja: "この手牌を使う" },
 };

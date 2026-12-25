@@ -7,6 +7,8 @@ const PRECACHE = [
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png",
+  "/models/tile-model.json",
+  "/models/tile-model.bin",
   "/tiles/1m.svg",
   "/tiles/1p.svg",
   "/tiles/1s.svg",

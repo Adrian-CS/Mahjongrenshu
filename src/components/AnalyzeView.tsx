@@ -21,6 +21,7 @@ import { msg, type Vars } from "@/lib/i18n/core";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { ExplanationPanel } from "./ExplanationPanel";
 import { HandRow } from "./HandRow";
+import { PhotoInput } from "./PhotoInput";
 import { shantenLabel } from "./labels";
 import { TileDisplay } from "./TileDisplay";
 import { UkeireTable } from "./UkeireTable";
@@ -57,6 +58,7 @@ export function AnalyzeView() {
   // A Spanish key and its variables, translated when shown.
   const [error, setError] = useState<{ key: string; vars?: Vars } | null>(null);
   const [selected, setSelected] = useState<Tile | null>(null);
+  const [photo, setPhoto] = useState(false);
 
   useEffect(() => {
     const saved = loadTiles();
@@ -131,9 +133,26 @@ export function AnalyzeView() {
             <button type="button" onClick={load} className="btn btn-primary btn-sm">
               {t("Cargar")}
             </button>
+            {!photo && (
+              <button type="button" onClick={() => setPhoto(true)} className="btn btn-ghost btn-sm">
+                📷 {t("Desde foto")}
+              </button>
+            )}
           </div>
+          {photo && (
+            <PhotoInput
+              onCancel={() => setPhoto(false)}
+              onDone={(next) => {
+                setPhoto(false);
+                update(next);
+                setEditing(next.length < 14);
+              }}
+            />
+          )}
           {error && <p className="text-sm text-ng">{t(error.key, error.vars)}</p>}
 
+          {!photo && (
+          <>
           <div>
             <p className="mb-1 text-sm text-muted">
               {tiles.length > 0
@@ -169,6 +188,8 @@ export function AnalyzeView() {
             )}
           </div>
 
+          </>
+          )}
           {tiles.length === 13 && <ThirteenTileSummary tiles={tiles} />}
         </div>
       ) : (
