@@ -3,16 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TILE_KINDS, type Tile } from "@/lib/mahjong";
 import { useT } from "@/lib/i18n/I18nProvider";
+import { msg } from "@/lib/i18n/msg";
 import { loadTileModel } from "@/lib/photo/classifier";
-import { recognize, type Guess } from "@/lib/photo/recognize";
+import { isDoubtful, recognize, type Guess } from "@/lib/photo/recognize";
 import type { RecognizeRequest } from "@/lib/photo/worker";
-import { findHand, rectify, type Box, type Rgb } from "@/lib/photo/split";
+import { cutLines, findHand, rectify, type Pt, type Quad, type Rgb } from "@/lib/photo/split";
 import { TileDisplay } from "./TileDisplay";
 
 const MAX_SIDE = 1280;
 const ALL_TILES: Tile[] = Array.from({ length: TILE_KINDS }, (_, i) => i);
-
-type Corner = "nw" | "ne" | "sw" | "se" | "move";
 
 /**
  * Hand from a photo, all on the device: the hand is found and split with image processing, each
@@ -22,7 +21,7 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
   const { t } = useT();
   const fileRef = useRef<HTMLInputElement>(null);
   const [img, setImg] = useState<{ url: string; rgb: Rgb } | null>(null);
-  const [box, setBox] = useState<Box | null>(null);
+  const [quad, setQuad] = useState<Quad | null>(null);
   const [count, setCount] = useState(14);
   const [guesses, setGuesses] = useState<Guess[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +35,14 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
     setError(null);
     setGuesses(null);
     try {
-      const bitmap = await createImageBitmap(file);
+      // Decode already scaled down where the browser can: a 48 MP photo decoded whole takes ~190 MB.
+      const probe = await createImageBitmap(file, { resizeWidth: 64, resizeQuality: "low" }).catch(() => null);
+      const aspect = probe ? probe.height / probe.width : 0;
+      probe?.close();
+      const scaled = aspect
+        ? await createImageBitmap(file, aspect > 1 ? { resizeHeight: MAX_SIDE, resizeQuality: "high" } : { resizeWidth: MAX_SIDE, resizeQuality: "high" }).catch(() => null)
+        : null;
+      const bitmap = scaled ?? (await createImageBitmap(file));
       const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
       const w = Math.round(bitmap.width * scale), h = Math.round(bitmap.height * scale);
       const canvas = document.createElement("canvas");
@@ -44,37 +50,53 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
       canvas.height = h;
       const ctx = canvas.getContext("2d")!;
       ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
       const data = ctx.getImageData(0, 0, w, h).data;
       const rgb = { data, width: w, height: h };
       const url = await new Promise<string>((res) => canvas.toBlob((b) => res(URL.createObjectURL(b!)), "image/jpeg", 0.9));
       setImg({ url, rgb });
-      setBox(findHand(rgb));
+      setQuad(findHand(rgb));
     } catch {
       setError(t("No se pudo abrir la imagen."));
     }
   };
 
-  // Where the tiles split, in box coordinates (the straightened row has the box's width).
-  const cuts = useMemo(() => (img && box ? rectify(img.rgb, box, count).tiles.map((b) => ({ ...b, x: b.x + box.x })) : []), [img, box, count]);
+  // Where the tiles split, drawn over the photo.
+  const cuts = useMemo(() => (img && quad ? cutLines(rectify(img.rgb, quad, count)) : []), [img, quad, count]);
 
   const read = async () => {
-    if (!img || !box) return;
+    if (!img || !quad) return;
     setBusy(true);
     setError(null);
     try {
-      setGuesses(await recognizeOffThread({ data: img.rgb.data as Uint8ClampedArray, width: img.rgb.width, height: img.rgb.height, box, n: count }));
-    } catch {
-      setError(t("No se pudo cargar el reconocedor. Abre la app con conexión una vez para guardarlo."));
+      setGuesses(await recognizeOffThread({ data: img.rgb.data as Uint8ClampedArray, width: img.rgb.width, height: img.rgb.height, quad, n: count }));
+    } catch (e) {
+      setError(
+        String(e).includes("timeout")
+          ? t("El reconocimiento tarda demasiado en este dispositivo. Prueba con otra foto.")
+          : t("No se pudo cargar el reconocedor. Abre la app con conexión una vez para guardarlo."),
+      );
     } finally {
       setBusy(false);
     }
   };
 
+  // Copies of each tile, the one being corrected left out (a corrected hand never has 5 of a tile).
+  const copies = (except: number | null) => {
+    const n = new Array(TILE_KINDS).fill(0);
+    guesses?.forEach((g, i) => i !== except && n[g.tile]++);
+    return n;
+  };
   const setTile = (i: number, tile: Tile) => {
-    setGuesses((g) => g && g.map((x, k) => (k === i ? { ...x, tile, confidence: 1 } : x)));
+    if (copies(i)[tile] >= 4) return;
+    setGuesses((g) => g && g.map((x, k) => (k === i ? { ...x, tile, confidence: 1, unstable: false, reassigned: false, rivalGap: Infinity } : x)));
     setEditing(null);
     setShowAll(false);
   };
+
+  const doubtful = guesses?.filter(isDoubtful).length ?? 0;
+  const full: Record<number, boolean> = {};
+  if (editing !== null) copies(editing).forEach((n, tile) => n >= 4 && (full[tile] = true));
 
   return (
     <div className="space-y-3 rounded-xl bg-surface-2 p-3">
@@ -100,14 +122,28 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
           <p className="text-muted">
             {t("Haz una foto de frente a tu mano, con todos los tiles en fila y bien iluminados, o elige una captura de pantalla.")}
           </p>
+          <p className="text-xs text-muted">{t("Solo se lee la fila de la mano: las combinaciones abiertas (pon, chi, kan) no se reconocen.")}</p>
           <button type="button" onClick={() => fileRef.current?.click()} className="btn btn-primary btn-sm">
             {t("Hacer o elegir foto")}
           </button>
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted">{t("Ajusta el recuadro a la mano (arrastra las esquinas) y comprueba que las líneas separan los tiles.")}</p>
-          {box && <Cropper url={img.url} rgb={img.rgb} box={box} onBox={(b) => (setBox(b), setGuesses(null))} cuts={cuts} />}
+          <p className="text-sm text-muted">
+            {t("Lleva cada esquina a una esquina de la mano (si la foto está en ángulo, sigue la forma de la fila) y comprueba que las líneas separan los tiles.")}
+          </p>
+          {quad && (
+            <Cropper
+              url={img.url}
+              rgb={img.rgb}
+              quad={quad}
+              onQuad={(q) => {
+                setQuad(q);
+                setGuesses(null);
+              }}
+              cuts={cuts}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">{t("Tiles en la foto:")}</span>
             <div className="seg" role="group" aria-label={t("Tiles en la foto:")}>
@@ -130,11 +166,22 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
 
       {guesses && (
         <div className="space-y-2">
-          <p className="text-sm text-muted">{t("Esto es lo que veo. Toca un tile para corregirlo; los dudosos van marcados.")}</p>
+          <p className="text-sm text-muted">{t("Esto es lo que veo. Toca un tile para corregirlo.")}</p>
+          {doubtful > 0 && (
+            <p className="text-sm">
+              <span className="mr-1 inline-block rounded bg-amber-300/80 px-1 text-xs font-bold text-black">?</span>
+              {t("{n} tiles dudosos: revísalos. Los demás también pueden estar mal.", { n: doubtful })}
+            </p>
+          )}
           <div className="flex flex-wrap gap-1">
             {guesses.map((g, i) => (
-              <span key={i} className={`rounded-md p-0.5 ${editing === i ? "bg-accent/30" : g.confidence < 0.6 ? "bg-amber-300/70" : ""}`}>
+              <span key={i} className={`relative rounded-md p-0.5 ${editing === i ? "bg-accent/30" : isDoubtful(g) ? "bg-amber-300/70" : ""}`}>
                 <TileDisplay tile={g.tile} size="md" onClick={() => (setEditing(editing === i ? null : i), setShowAll(false))} />
+                {isDoubtful(g) && (
+                  <span className="pointer-events-none absolute -top-1 -right-1 rounded bg-amber-300 px-1 text-[10px] font-bold leading-tight text-black" title={t("Dudoso")}>
+                    ?
+                  </span>
+                )}
               </span>
             ))}
           </div>
@@ -143,7 +190,7 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
               <p className="text-xs text-muted">{t("¿Cuál es? Opciones probables:")}</p>
               <div className="flex flex-wrap items-center gap-1">
                 {guesses[editing].alternatives.map((alt) => (
-                  <TileDisplay key={alt} tile={alt} size="md" onClick={() => setTile(editing, alt)} />
+                  <TileDisplay key={alt} tile={alt} size="md" onClick={() => setTile(editing, alt)} disabled={full[alt]} />
                 ))}
                 <button type="button" onClick={() => setShowAll((v) => !v)} className="btn btn-ghost btn-sm">
                   {showAll ? t("Menos") : t("Todos los tiles")}
@@ -152,10 +199,11 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
               {showAll && (
                 <div className="flex flex-wrap gap-1">
                   {ALL_TILES.map((tile) => (
-                    <TileDisplay key={tile} tile={tile} size="sm" onClick={() => setTile(editing, tile)} />
+                    <TileDisplay key={tile} tile={tile} size="sm" onClick={() => setTile(editing, tile)} disabled={full[tile]} />
                   ))}
                 </div>
               )}
+              {guesses[editing] && Object.values(full).some(Boolean) && <p className="text-xs text-muted">{t("Los tiles apagados ya tienen 4 copias en la mano.")}</p>}
             </div>
           )}
           <button type="button" onClick={() => onDone(guesses.map((g) => g.tile))} className="btn btn-primary btn-sm">
@@ -167,98 +215,127 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
   );
 }
 
-/** Recognition in a worker (the page stays responsive); on the main thread where workers fail. */
+let sharedWorker: Worker | null = null;
+const TIMEOUT_MS = 30000;
+
+/**
+ * Recognition in a worker (the page stays responsive), kept alive between readings so the model loads
+ * once; on the main thread where workers fail. Gives up after TIMEOUT_MS.
+ */
 function recognizeOffThread(req: RecognizeRequest): Promise<Guess[]> {
-  const inline = async () => recognize(await loadTileModel(), req, req.box, req.n);
+  const inline = async () => recognize(await loadTileModel(), req, req.quad, req.n);
   if (typeof Worker === "undefined") return inline();
   return new Promise<Guess[]>((resolve, reject) => {
     let worker: Worker;
     try {
-      worker = new Worker(new URL("../lib/photo/worker.ts", import.meta.url));
+      worker = sharedWorker ??= new Worker(new URL("../lib/photo/worker.ts", import.meta.url));
     } catch {
       return inline().then(resolve, reject);
     }
-    worker.onmessage = (e: MessageEvent<{ ok: boolean; guesses?: Guess[]; error?: string }>) => {
+    const drop = () => {
       worker.terminate();
+      if (sharedWorker === worker) sharedWorker = null;
+    };
+    const timer = setTimeout(() => {
+      drop();
+      reject(new Error("timeout"));
+    }, TIMEOUT_MS);
+    worker.onmessage = (e: MessageEvent<{ ok: boolean; guesses?: Guess[]; error?: string }>) => {
+      clearTimeout(timer);
       if (e.data.ok) resolve(e.data.guesses!);
       else reject(new Error(e.data.error));
     };
     worker.onerror = () => {
-      worker.terminate();
+      clearTimeout(timer);
+      drop();
       inline().then(resolve, reject);
     };
     worker.postMessage(req);
   });
 }
 
-/** The photo with the hand box: corners and the box itself can be dragged. Shows where tiles split. */
-function Cropper({ url, rgb, box, onBox, cuts }: { url: string; rgb: Rgb; box: Box; onBox: (b: Box) => void; cuts: Box[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ corner: Corner; x: number; y: number; box: Box } | null>(null);
-  // The box follows the finger here; the parent (and the split lines) update on release.
-  const [live, setLive] = useState<Box | null>(null);
-  const shown = live ?? box;
-  const pct = (v: number, of: number) => `${(100 * v) / of}%`;
+const CORNER_NAMES = [
+  msg("Esquina superior izquierda"),
+  msg("Esquina superior derecha"),
+  msg("Esquina inferior derecha"),
+  msg("Esquina inferior izquierda"),
+];
 
-  const start = (corner: Corner, e: React.PointerEvent) => {
+/**
+ * The photo with the hand outline. Each of its four corners can be dragged (or moved with the arrow
+ * keys once focused), so a photo taken at an angle can be outlined exactly; dragging inside moves the
+ * whole outline. Shows where the tiles split.
+ */
+function Cropper({ url, rgb, quad, onQuad, cuts }: { url: string; rgb: Rgb; quad: Quad; onQuad: (q: Quad) => void; cuts: [Pt, Pt][] }) {
+  const { t } = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ corner: number; x: number; y: number; quad: Quad } | null>(null); // corner -1: whole outline
+  // The outline follows the finger here; the parent (and the split lines) update on release.
+  const [live, setLive] = useState<Quad | null>(null);
+  const shown = live ?? quad;
+  const clamp = (p: Pt): Pt => ({ x: Math.min(rgb.width, Math.max(0, p.x)), y: Math.min(rgb.height, Math.max(0, p.y)) });
+  const moved = (q: Quad, corner: number, dx: number, dy: number) =>
+    q.map((p, i) => (corner < 0 || i === corner ? clamp({ x: p.x + dx, y: p.y + dy }) : p)) as Quad;
+
+  const start = (corner: number, e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
     (e.target as Element).setPointerCapture(e.pointerId);
-    drag.current = { corner, x: e.clientX, y: e.clientY, box };
+    drag.current = { corner, x: e.clientX, y: e.clientY, quad };
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     const el = ref.current;
     if (!d || !el) return;
     const k = rgb.width / el.getBoundingClientRect().width;
-    const dx = (e.clientX - d.x) * k, dy = (e.clientY - d.y) * k;
-    let { x, y, w, h } = d.box;
-    if (d.corner === "move") {
-      x += dx;
-      y += dy;
-    }
-    if (d.corner === "nw" || d.corner === "sw") {
-      x += dx;
-      w -= dx;
-    }
-    if (d.corner === "ne" || d.corner === "se") w += dx;
-    if (d.corner === "nw" || d.corner === "ne") {
-      y += dy;
-      h -= dy;
-    }
-    if (d.corner === "sw" || d.corner === "se") h += dy;
-    w = Math.max(20, w);
-    h = Math.max(12, h);
-    x = Math.min(Math.max(0, x), rgb.width - w);
-    y = Math.min(Math.max(0, y), rgb.height - h);
-    setLive({ x, y, w: Math.min(w, rgb.width), h: Math.min(h, rgb.height) });
+    setLive(moved(d.quad, d.corner, (e.clientX - d.x) * k, (e.clientY - d.y) * k));
   };
   const end = () => {
     drag.current = null;
-    if (live) onBox(live);
+    if (live) onQuad(live);
     setLive(null);
   };
-  const handle = "absolute size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[var(--accent)] shadow touch-none";
+  const key = (corner: number, e: React.KeyboardEvent) => {
+    const step = (e.shiftKey ? 20 : 4) * (rgb.width / 640);
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    onQuad(moved(quad, corner, dir[0] * step, dir[1] * step));
+  };
+  const pts = (q: Quad) => q.map((p) => `${p.x},${p.y}`).join(" ");
+  const pct = (v: number, of: number) => `${(100 * v) / of}%`;
 
   return (
     <div ref={ref} className="relative w-full touch-none select-none overflow-hidden rounded-lg" onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
       <img src={url} alt="" className="block w-full" draggable={false} />
-      <div
-        className="absolute cursor-move border-2 border-[var(--accent)] bg-[var(--accent)]/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
-        style={{ left: pct(shown.x, rgb.width), top: pct(shown.y, rgb.height), width: pct(shown.w, rgb.width), height: pct(shown.h, rgb.height) }}
-        onPointerDown={(e) => start("move", e)}
-      >
-        {!live && cuts.slice(1).map((c, i) => (
-          <span key={i} className="absolute inset-y-0 w-px bg-white/90" style={{ left: pct(c.x - box.x, box.w) }} />
-        ))}
-      </div>
-      {(["nw", "ne", "sw", "se"] as const).map((c) => (
-        <span
+      <svg viewBox={`0 0 ${rgb.width} ${rgb.height}`} className="absolute inset-0 size-full" aria-hidden>
+        <path
+          d={`M0 0H${rgb.width}V${rgb.height}H0Z M${pts(shown).replace(/ /g, " L")}Z`}
+          fillRule="evenodd"
+          fill="rgba(0,0,0,0.35)"
+        />
+        <polygon
+          points={pts(shown)}
+          fill="var(--accent)"
+          fillOpacity={0.1}
+          stroke="var(--accent)"
+          strokeWidth={rgb.width / 300}
+          className="cursor-move"
+          onPointerDown={(e) => start(-1, e)}
+        />
+        {!live &&
+          cuts.map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="white" strokeOpacity={0.9} strokeWidth={rgb.width / 640} />)}
+      </svg>
+      {shown.map((p, c) => (
+        <button
           key={c}
-          className={handle}
-          style={{ left: pct(shown.x + (c.endsWith("e") ? shown.w : 0), rgb.width), top: pct(shown.y + (c.startsWith("s") ? shown.h : 0), rgb.height) }}
+          type="button"
+          aria-label={`${t(CORNER_NAMES[c])} (${t("flechas para mover")})`}
+          className="absolute size-7 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-[var(--accent)] shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          style={{ left: pct(p.x, rgb.width), top: pct(p.y, rgb.height) }}
           onPointerDown={(e) => start(c, e)}
+          onKeyDown={(e) => key(c, e)}
         />
       ))}
     </div>

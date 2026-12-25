@@ -228,9 +228,22 @@ export const practica: Messages = {
     ja: "手牌を正面から、すべての牌が一列に並び明るく写るように撮影するか、スクリーンショットを選んでください。",
   },
   "Hacer o elegir foto": { en: "Take or choose a photo", ja: "写真を撮る・選ぶ" },
-  "Ajusta el recuadro a la mano (arrastra las esquinas) y comprueba que las líneas separan los tiles.": {
-    en: "Fit the box to the hand (drag the corners) and check that the lines separate the tiles.",
-    ja: "枠を手牌に合わせ（角をドラッグ）、線が牌を正しく区切っているか確認してください。",
+  "Lleva cada esquina a una esquina de la mano (si la foto está en ángulo, sigue la forma de la fila) y comprueba que las líneas separan los tiles.": {
+    en: "Move each corner onto a corner of the hand (if the photo is at an angle, follow the shape of the row) and check that the lines separate the tiles.",
+    ja: "各角を手牌の角に合わせてください（斜めから撮った写真なら列の形に沿わせます）。線が牌を正しく区切っているか確認してください。",
+  },
+  "Esquina superior izquierda": { en: "Top-left corner", ja: "左上の角" },
+  "Esquina superior derecha": { en: "Top-right corner", ja: "右上の角" },
+  "Esquina inferior derecha": { en: "Bottom-right corner", ja: "右下の角" },
+  "Esquina inferior izquierda": { en: "Bottom-left corner", ja: "左下の角" },
+  "flechas para mover": { en: "arrow keys to move", ja: "矢印キーで移動" },
+  "Solo se lee la fila de la mano: las combinaciones abiertas (pon, chi, kan) no se reconocen.": {
+    en: "Only the row of the hand is read: open melds (pon, chi, kan) are not recognised.",
+    ja: "読み取るのは手牌の列だけです。副露（ポン・チー・カン）は認識しません。",
+  },
+  "El reconocimiento tarda demasiado en este dispositivo. Prueba con otra foto.": {
+    en: "Recognition is taking too long on this device. Try another photo.",
+    ja: "この端末では認識に時間がかかりすぎています。別の写真で試してください。",
   },
   "Tiles en la foto:": { en: "Tiles in the photo:", ja: "写っている牌の数：" },
   "Otra foto": { en: "Another photo", ja: "別の写真" },
@@ -241,9 +254,18 @@ export const practica: Messages = {
     en: "Couldn't load the recogniser. Open the app once with a connection so it gets saved.",
     ja: "認識モデルを読み込めませんでした。一度オンラインでアプリを開いて保存してください。",
   },
-  "Esto es lo que veo. Toca un tile para corregirlo; los dudosos van marcados.": {
-    en: "This is what I see. Tap a tile to fix it; the doubtful ones are highlighted.",
-    ja: "読み取り結果です。牌をタップすると修正できます。自信のない牌は色付きで表示しています。",
+  "Esto es lo que veo. Toca un tile para corregirlo.": {
+    en: "This is what I see. Tap a tile to fix it.",
+    ja: "読み取り結果です。牌をタップすると修正できます。",
+  },
+  "{n} tiles dudosos: revísalos. Los demás también pueden estar mal.": {
+    en: "{n} doubtful tiles: check them. The others may be wrong too.",
+    ja: "自信のない牌が {n} 枚あります。確認してください。ほかの牌も間違っている可能性があります。",
+  },
+  Dudoso: { en: "Doubtful", ja: "自信なし" },
+  "Los tiles apagados ya tienen 4 copias en la mano.": {
+    en: "Greyed-out tiles already have 4 copies in the hand.",
+    ja: "グレーの牌はすでに手牌に 4 枚あります。",
   },
   "¿Cuál es? Opciones probables:": { en: "Which is it? Likely options:", ja: "どの牌ですか？候補：" },
   "Todos los tiles": { en: "All tiles", ja: "すべての牌" },

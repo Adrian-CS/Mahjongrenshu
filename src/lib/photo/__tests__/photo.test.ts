@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TILE_KINDS } from "@/lib/mahjong";
 import { decodeModel } from "../classifier";
 import { assign, codeToTile } from "../recognize";
-import { findHand, rectify, type Rgb } from "../split";
+import { findHand, quadPoint, rectify, type Quad, type Rgb } from "../split";
 
 /** A table with a row of `n` light tiles (dark art in the middle), the last set apart, turned by `deg`. */
 function row(n: number, deg = 0, tw = 40, th = 54): { img: Rgb; x0: number; pitch: number; gap: number } {
@@ -32,10 +32,10 @@ function row(n: number, deg = 0, tw = 40, th = 54): { img: Rgb; x0: number; pitc
 describe("photo splitting", () => {
   it("finds a hand and splits it into evenly sized tiles, the drawn one apart", () => {
     const { img } = row(14);
-    const box = findHand(img);
-    expect(box.x).toBeLessThan(125);
-    expect(box.x + box.w).toBeGreaterThan(120 + 14 * 40 + 14 - 5);
-    const { tiles } = rectify(img, box, 14);
+    const q = findHand(img);
+    expect(Math.min(q[0].x, q[3].x)).toBeLessThan(125);
+    expect(Math.max(q[1].x, q[2].x)).toBeGreaterThan(120 + 14 * 40 + 14 - 5);
+    const { tiles } = rectify(img, q, 14);
     expect(tiles).toHaveLength(14);
     const widths = tiles.map((t) => t.w);
     expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(8);
@@ -44,11 +44,22 @@ describe("photo splitting", () => {
     expect(gaps.indexOf(Math.max(...gaps))).toBe(12);
   });
 
-  it("straightens a tilted row", () => {
-    const { img } = row(14, 5);
-    const r = rectify(img, findHand(img), 14);
-    expect(Math.abs((r.angle * 180) / Math.PI - 5)).toBeLessThan(1);
-    expect(r.tiles).toHaveLength(14);
+  it.each([5, -12, 20])("follows a row turned by %i°", (deg) => {
+    const { img } = row(14, deg);
+    const q = findHand(img);
+    const angle = (Math.atan2(q[1].y - q[0].y, q[1].x - q[0].x) * 180) / Math.PI;
+    expect(Math.abs(angle - deg)).toBeLessThan(1);
+    const { tiles } = rectify(img, q, 14);
+    const widths = tiles.map((t) => t.w);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(8);
+  });
+
+  it("maps the unit square onto the outline", () => {
+    const q: Quad = [{ x: 10, y: 20 }, { x: 110, y: 30 }, { x: 120, y: 90 }, { x: 0, y: 80 }];
+    expect(quadPoint(q, 0, 0)).toEqual({ x: 10, y: 20 });
+    const p = quadPoint(q, 1, 1);
+    expect(p.x).toBeCloseTo(120);
+    expect(p.y).toBeCloseTo(90);
   });
 });
 

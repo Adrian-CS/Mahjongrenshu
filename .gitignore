@@ -44,3 +44,4 @@ next-env.d.ts
 /.wrangler/
 scripts/tile-model/tiles-src/
 scripts/tile-model/*.npz
+scripts/tile-model/__pycache__/

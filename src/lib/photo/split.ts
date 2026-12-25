@@ -1,9 +1,10 @@
 /**
  * Finding a hand in a photo and splitting it into tiles, with plain image processing.
  *
- * - The hand is the horizontal band with the most texture (tile art and tile outlines are full of
- *   edges; tables are smooth), so it works on any table colour.
- * - The row is straightened: the angle that makes the tile tops and bottoms most horizontal.
+ * - The hand is the band with the most texture (tile art and tile outlines are full of edges; tables
+ *   are smooth), so it works on any table colour, found at the photo's dominant angle (up to ±25°).
+ * - It is outlined by four corners the user can move, and the outline is warped to an upright
+ *   rectangle, so a photo taken at an angle (perspective) straightens too.
  * - Columns that differ from the table are tiles; a wide run of table columns separates the drawn
  *   tile. Cuts between tiles go to the darkest seams near an even spacing.
  */
@@ -24,7 +25,7 @@ export interface Box {
 /** The hand straightened: an upright image of the row, and where its tiles are in it. */
 export interface Rectified {
   img: Rgb;
-  angle: number; // radians the photo's row was turned by
+  quad: Quad; // the outline it was taken from
   tiles: Box[]; // in `img` coordinates
   /** Other plausible splits, best first (tiles is the first); the classifier can pick among them. */
   candidates: Box[][];
@@ -85,11 +86,89 @@ function bestRun(p: Float32Array, level: number, bridge: number): [number, numbe
   return best;
 }
 
+/** A corner of the hand outline, in image pixels. */
+export interface Pt {
+  x: number;
+  y: number;
+}
+/** The hand outline: top-left, top-right, bottom-right, bottom-left. Any four-sided shape (perspective). */
+export type Quad = [Pt, Pt, Pt, Pt];
+
 /**
- * The likeliest hand: the band of rows with most edges, trimmed to the columns with edges.
- * Only a starting point: the user adjusts the box before recognition.
+ * The likeliest hand, as a tilted outline. The whole photo's dominant angle is found first (tile tops
+ * and bottoms are long aligned edges), the photo turned upright, the band of rows with most texture
+ * found there, the angle refined on that band, and the result turned back.
+ * Only a starting point: the user drags the corners before recognition.
  */
-export function findHand(img: Rgb): Box {
+export function findHand(img: Rgb): Quad {
+  const small = shrink(img, 640);
+  const k = img.width / small.width;
+  const a0 = rowAngle(small, { x: 0, y: 0, w: small.width, h: small.height }, 25);
+  const turned = turn(small, a0);
+  const box = findBox(turned);
+  const a = a0 + rowAngle(turned, box, 4);
+  // Box corners, turned by the refinement around the box centre, then back into the photo.
+  const bcx = box.x + box.w / 2, bcy = box.y + box.h / 2;
+  const da = a - a0;
+  const cx = small.width / 2, cy = small.height / 2;
+  const corners: [number, number][] = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]];
+  return corners.map(([x, y]) => {
+    const [rx, ry] = rot(x - bcx, y - bcy, da);
+    const [ux, uy] = rot(rx + bcx - cx, ry + bcy - cy, a0); // `turned` sampled the photo turned by a0
+    return { x: Math.min(img.width, Math.max(0, (ux + cx) * k)), y: Math.min(img.height, Math.max(0, (uy + cy) * k)) };
+  }) as Quad;
+}
+
+function rot(x: number, y: number, a: number): [number, number] {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [x * c - y * s, x * s + y * c];
+}
+
+/** Box-filtered copy whose longer side is at most `max`. */
+function shrink(img: Rgb, max: number): Rgb {
+  const f = Math.max(1, Math.ceil(Math.max(img.width, img.height) / max));
+  if (f === 1) return img;
+  const w = Math.floor(img.width / f), h = Math.floor(img.height / f);
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let c = 0; c < 4; c++) {
+        let s = 0;
+        for (let dy = 0; dy < f; dy++) for (let dx = 0; dx < f; dx++) s += img.data[((y * f + dy) * img.width + x * f + dx) * 4 + c];
+        out[(y * w + x) * 4 + c] = s / (f * f);
+      }
+  return { data: out, width: w, height: h };
+}
+
+/** The photo turned by `-a` around its centre (same size; outside filled with the mean colour). */
+function turn(img: Rgb, a: number): Rgb {
+  const { width: W, height: H, data } = img;
+  const mean = [0, 0, 0];
+  for (let i = 0; i < data.length; i += 4 * 17) for (let c = 0; c < 3; c++) mean[c] += data[i + c];
+  const n = Math.ceil(data.length / (4 * 17));
+  const fill = mean.map((v) => v / n);
+  const out = new Uint8ClampedArray(W * H * 4);
+  const cx = W / 2, cy = H / 2;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const [u, v] = rot(x - cx, y - cy, a);
+      const sx = Math.round(u + cx), sy = Math.round(v + cy);
+      const o = (y * W + x) * 4;
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) {
+        out.set([fill[0], fill[1], fill[2], 255], o);
+      } else {
+        const i = (sy * W + sx) * 4;
+        out[o] = data[i];
+        out[o + 1] = data[i + 1];
+        out[o + 2] = data[i + 2];
+        out[o + 3] = 255;
+      }
+    }
+  return { data: out, width: W, height: H };
+}
+
+/** On an upright photo: the band of rows with most edges, trimmed to the columns with edges. */
+function findBox(img: Rgb): Box {
   const { width: W, height: H } = img;
   const { dx, dy } = gradients(blur3(gray(img), W, H), W, H);
   const mag = new Float32Array(W * H);
@@ -104,8 +183,8 @@ export function findHand(img: Rgb): Box {
     rows[y] = n / W;
   }
   const rs = smooth(rows, Math.max(2, Math.round(H / 100)));
-  // Above the noise floor (texture of the table, JPEG noise) by a good part of the peak.
-  // The floor comes from the rows: most rows are table, while most columns of the band are tiles.
+  // Above the noise floor by a good part of the peak. The floor comes from the rows: most rows are
+  // table, while most columns of the band are tiles.
   const floor = percentile(rs, 0.5);
   const above = (p: Float32Array, f: number) => floor + (Math.max(...p) - floor) * f;
   const [y0, y1] = bestRun(rs, above(rs, 0.3), Math.round(H / 60));
@@ -118,14 +197,8 @@ export function findHand(img: Rgb): Box {
   const cs = smooth(cols, Math.max(2, Math.round((y1 - y0) / 6)));
   const [x0, x1] = bestRun(cs, above(cs, 0.12), Math.round((y1 - y0) * 1.2));
   const padY = Math.round((y1 - y0) * 0.12), padX = Math.round((y1 - y0) * 0.15);
-  const x = Math.max(0, x0 - padX);
-  let y = Math.max(0, y0 - padY), y2 = Math.min(H, y1 + padY + 1);
-  // A tilted row spans more height than its densest band: make room for its ends.
-  const box = { x, y, w: Math.min(W, x1 + padX + 1) - x, h: y2 - y };
-  const extra = Math.abs(Math.tan(rowAngle(img, box))) * box.w * 0.5;
-  y = Math.max(0, Math.round(y - extra));
-  y2 = Math.min(H, Math.round(y2 + extra));
-  return { ...box, y, h: y2 - y };
+  const x = Math.max(0, x0 - padX), y = Math.max(0, y0 - padY);
+  return { x, y, w: Math.min(W, x1 + padX + 1) - x, h: Math.min(H, y1 + padY + 1) - y };
 }
 
 /** 3x3 box blur (calms noise before taking gradients). */
@@ -147,8 +220,11 @@ function blur3(g: Float32Array, w: number, h: number): Float32Array {
   return out;
 }
 
-/** Angle (radians) of the row inside `box`: the one whose horizontal edges line up best. */
-export function rowAngle(img: Rgb, box: Box): number {
+/**
+ * Angle (radians, within ±maxDeg) of the row inside `box`: the one whose horizontal edges line up
+ * best (projection profile), searched coarse (1°) then fine (0.1°).
+ */
+export function rowAngle(img: Rgb, box: Box, maxDeg = 25): number {
   const { width: W, height: H, data } = img;
   const bx = Math.max(1, Math.round(box.x)), by = Math.max(1, Math.round(box.y));
   const bw = Math.min(W - 1 - bx, Math.round(box.w)), bh = Math.min(H - 1 - by, Math.round(box.h));
@@ -158,41 +234,67 @@ export function rowAngle(img: Rgb, box: Box): number {
   for (let y = by; y < by + bh; y += step)
     for (let x = bx; x < bx + bw; x += step) {
       const i = y * W + x;
-      const d = Math.abs(lum(i + W) - lum(i - W)) - 0.5 * Math.abs(lum(i + 1) - lum(i - 1)); // horizontal-edge strength
-      if (d > 25) pts.push(x - bx - bw / 2, y - by - bh / 2, d);
+      // Edge strength across the row direction: steep edges count at any tilt, so use the full
+      // gradient, weighted towards horizontal edges for small boxes.
+      const gy = lum(i + W) - lum(i - W), gx = lum(i + 1) - lum(i - 1);
+      const d = Math.hypot(gx, gy);
+      if (d > 30 && Math.abs(gy) > Math.abs(gx) * 0.3) pts.push(x - bx - bw / 2, y - by - bh / 2, d);
     }
-  let bestA = 0, bestS = -1;
   // Bins as wide as the sampling step: narrower ones alias with the sampled rows and favour 0°.
   const span = Math.ceil(Math.hypot(bw, bh) / step) + 4;
   const bins = new Float32Array(span);
-  for (let deg = -12; deg <= 12; deg += 0.25) {
+  const score = (deg: number) => {
     const a = (deg * Math.PI) / 180, s = Math.sin(a), c = Math.cos(a);
     bins.fill(0);
     for (let k = 0; k < pts.length; k += 3) {
       const r = Math.round((pts[k + 1] * c - pts[k] * s) / step + span / 2); // row once turned by -a
       if (r >= 0 && r < span) bins[r] += pts[k + 2];
     }
-    let score = 0;
-    for (const v of bins) score += v * v;
-    if (score > bestS) {
-      bestS = score;
-      bestA = a;
+    let total = 0;
+    for (const v of bins) total += v * v;
+    return total;
+  };
+  const search = (from: number, to: number, by: number, best: { deg: number; s: number }) => {
+    for (let deg = from; deg <= to + 1e-9; deg += by) {
+      const v = score(deg);
+      if (v > best.s) {
+        best.s = v;
+        best.deg = deg;
+      }
     }
-  }
-  return bestA;
+    return best;
+  };
+  const coarse = search(-maxDeg, maxDeg, maxDeg > 5 ? 1 : 0.25, { deg: 0, s: -1 });
+  const fine = search(coarse.deg - 1, coarse.deg + 1, 0.1, { ...coarse });
+  return (fine.deg * Math.PI) / 180;
 }
 
-/** `box` turned upright by `angle` around its centre, sampled bilinearly into a new image. */
-function straighten(img: Rgb, box: Box, angle: number): Rgb {
-  const w = Math.max(1, Math.round(box.w)), h = Math.max(1, Math.round(box.h));
+/** Projective map from the unit square onto `q` (Heckbert's square-to-quad). */
+export function quadPoint(q: Quad, u: number, v: number): Pt {
+  const [p0, p1, p2, p3] = q;
+  const dx1 = p1.x - p2.x, dx2 = p3.x - p2.x, dx3 = p0.x - p1.x + p2.x - p3.x;
+  const dy1 = p1.y - p2.y, dy2 = p3.y - p2.y, dy3 = p0.y - p1.y + p2.y - p3.y;
+  const den = dx1 * dy2 - dx2 * dy1;
+  const g = den ? (dx3 * dy2 - dx2 * dy3) / den : 0;
+  const h = den ? (dx1 * dy3 - dx3 * dy1) / den : 0;
+  const a = p1.x - p0.x + g * p1.x, b = p3.x - p0.x + h * p3.x;
+  const d = p1.y - p0.y + g * p1.y, e = p3.y - p0.y + h * p3.y;
+  const w = g * u + h * v + 1;
+  return { x: (a * u + b * v + p0.x) / w, y: (d * u + e * v + p0.y) / w };
+}
+
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** The inside of `q` warped to an upright rectangle (perspective corrected), sampled bilinearly. */
+function unwarp(img: Rgb, q: Quad): Rgb {
+  const w = Math.max(8, Math.round((dist(q[0], q[1]) + dist(q[3], q[2])) / 2));
+  const h = Math.max(8, Math.round((dist(q[0], q[3]) + dist(q[1], q[2])) / 2));
   const out = new Uint8ClampedArray(w * h * 4);
-  const cx = box.x + box.w / 2, cy = box.y + box.h / 2, s = Math.sin(angle), c = Math.cos(angle);
   const { width: W, height: H, data } = img;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const u = x - w / 2, v = y - h / 2;
-      const sx = Math.min(W - 1.001, Math.max(0, cx + u * c - v * s));
-      const sy = Math.min(H - 1.001, Math.max(0, cy + u * s + v * c));
+      const p = quadPoint(q, (x + 0.5) / w, (y + 0.5) / h);
+      const sx = Math.min(W - 1.001, Math.max(0, p.x - 0.5)), sy = Math.min(H - 1.001, Math.max(0, p.y - 0.5));
       const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
       const p00 = (y0 * W + x0) * 4, p01 = p00 + 4, p10 = p00 + W * 4, p11 = p10 + 4;
       for (let k = 0; k < 4; k++)
@@ -202,24 +304,52 @@ function straighten(img: Rgb, box: Box, angle: number): Rgb {
   return { data: out, width: w, height: h };
 }
 
-/** Straightens the hand inside `box` and splits it into `n` tiles. */
-export function rectify(img: Rgb, box: Box, n: number): Rectified {
-  const angle = rowAngle(img, box);
-  const up = straighten(img, box, angle);
+/** The axis-aligned box as an outline (tests, callers without a tilt). */
+export function boxQuad(b: Box): Quad {
+  return [
+    { x: b.x, y: b.y },
+    { x: b.x + b.w, y: b.y },
+    { x: b.x + b.w, y: b.y + b.h },
+    { x: b.x, y: b.y + b.h },
+  ];
+}
+
+const MARGIN = 0.1;
+
+/** Straightens the hand inside `q` (perspective included) and splits it into `n` tiles. */
+export function rectify(img: Rgb, q: Quad, n: number): Rectified {
+  // A little margin around the outline: one drawn exactly on the tile edges would clip them, and the
+  // splitter finds the row's ends by itself.
+  const h = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2, w = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2;
+  const mu = (MARGIN * h) / Math.max(1, w), mv = MARGIN;
+  const grown = [quadPoint(q, -mu, -mv), quadPoint(q, 1 + mu, -mv), quadPoint(q, 1 + mu, 1 + mv), quadPoint(q, -mu, 1 + mv)] as Quad;
+  q = grown.map((p) => ({ x: Math.min(img.width, Math.max(0, p.x)), y: Math.min(img.height, Math.max(0, p.y)) })) as Quad;
+  const up = unwarp(img, q);
   const candidates = splitUpright(up, n);
-  return { img: up, angle, tiles: candidates[0], candidates };
+  return { img: up, quad: q, tiles: candidates[0], candidates };
+}
+
+/** Where the tiles split, as segments in the photo (for drawing over it). */
+export function cutLines(r: Rectified): [Pt, Pt][] {
+  const { width: w, height: h } = r.img;
+  const xs = r.tiles.slice(1).map((t) => t.x);
+  const top = r.tiles[0]?.y ?? 0, bottom = top + (r.tiles[0]?.h ?? h);
+  return xs.map((x) => [quadPoint(r.quad, x / w, top / h), quadPoint(r.quad, x / w, bottom / h)]);
 }
 
 /** Splits an upright image of a row into `n` tiles: the likeliest splits, best first. */
+const EDGE_CAP = 60;
+
 export function splitUpright(img: Rgb, n: number): Box[][] {
   const { width: w, height: h, data } = img;
   const g = gray(img);
   const { dx, dy } = gradients(g, w, h);
-  // Vertical extent: the band of rows with most texture.
+  // Vertical extent: the band of rows with most texture. Each pixel's edge strength is capped, so the
+  // one long, strong edge where the tiles meet a dark table does not outweigh the art in between.
   const rows = new Float32Array(h);
   for (let y = 0; y < h; y++) {
     let s = 0;
-    for (let x = 0; x < w; x++) s += dx[y * w + x] + dy[y * w + x];
+    for (let x = 0; x < w; x++) s += Math.min(EDGE_CAP, dx[y * w + x] + dy[y * w + x]);
     rows[y] = s / w;
   }
   const [top, ry1] = bestRun(rows, Math.max(...rows) * 0.2, Math.round(h * 0.1));

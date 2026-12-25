@@ -22,15 +22,16 @@ let sw = readFileSync(swPath, "utf8");
 const marker = "const PRECACHE = [";
 if (!sw.includes(marker)) throw new Error("sw.js: PRECACHE list not found");
 // The shell is served from the cache until the next worker: any change to it must change the version.
-// The photo model is not hashed in its file name either.
-const hash = createHash("sha256")
-  .update(files.join("\n"))
-  .update(readFileSync(join(OUT, "index.html")))
+const hash = createHash("sha256").update(files.join("\n")).update(readFileSync(join(OUT, "index.html"))).digest("hex").slice(0, 10);
+sw = sw.replace(/const VERSION = "[^"]*";/, `const VERSION = "${hash}";`);
+// The photo model is cached apart, on first use, and its file names carry no hash: version it by content.
+const modelHash = createHash("sha256")
   .update(readFileSync(join(OUT, "models", "tile-model.bin")))
   .update(readFileSync(join(OUT, "models", "tile-model.json")))
   .digest("hex")
   .slice(0, 10);
-sw = sw.replace(/const VERSION = "[^"]*";/, `const VERSION = "${hash}";`);
+if (!/const MODEL_VERSION = "[^"]*";/.test(sw)) throw new Error("sw.js: MODEL_VERSION not found");
+sw = sw.replace(/const MODEL_VERSION = "[^"]*";/, `const MODEL_VERSION = "${modelHash}";`);
 sw = sw.replace(marker, `${marker}\n${files.map((f) => `  ${JSON.stringify(f)},`).join("\n")}`);
 writeFileSync(swPath, sw);
 console.log(`sw.js: ${files.length} built assets precached (cache ${hash})`);

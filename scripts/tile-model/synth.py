@@ -1,7 +1,10 @@
 """Synthetic mahjong tile images.
 
-Tile faces come from the CC0 FluffyStuff art (Regular and Black sets, red fives included) plus
-font-drawn variants of the man and honour tiles, so the classifier does not learn one drawing only.
+Tile faces come from the CC0 FluffyStuff art (Regular and Black sets, red fives included) and from
+a procedural "set": man and honour tiles drawn with one of several Japanese fonts (gothic, mincho,
+brush-like), pin and sou drawn from circles and sticks in the standard layouts with varying ring and
+stick styles, sometimes with a corner index as on beginner sets. So the classifier does not learn
+one drawing only.
 Each sample is drawn as a physical tile (body colour, back colour showing at the edge, rounded
 corners), set in a row between neighbours, photographed (perspective, light, blur, noise, JPEG) and
 then cropped the way the in-app splitter would crop it: imprecisely.
@@ -13,8 +16,21 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 SRC = os.environ.get("TILES_SRC", os.path.join(os.path.dirname(__file__), "tiles-src"))  # render.mjs output
 W, H = 48, 64  # classifier input (width, height)
 CLASSES = [f"{n}{s}" for s in "mps" for n in range(10)] + [f"{n}z" for n in range(1, 8)]  # 0m = red 5m
-FONTS = ["/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"]
+FONTS = [
+    "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf", "/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/hanazono/HanaMinA.ttf", "/usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf",
+]
 FONTS = [f for f in FONTS if os.path.exists(f)]
+_fonts = {}
+
+
+def font(path, size):
+    if (path, size) not in _fonts:
+        _fonts[(path, size)] = ImageFont.truetype(path, size)
+    return _fonts[(path, size)]
 NUM_KANJI = "一二三四五六七八九"
 HONOR_KANJI = {"1z": "東", "2z": "南", "3z": "西", "4z": "北", "6z": "發", "7z": "中"}
 
@@ -32,44 +48,134 @@ def art(set_name, code):
     return _art[key]
 
 
-def font_face(code, rng, size=(300, 400)):
-    """A font-drawn face for man and honour tiles (None for others)."""
+def make_look(rng):
+    """The drawing style of one procedural set (fonts, inks, ring and stick shapes)."""
+    return {
+        "font": pick(rng, FONTS),
+        "ink": pick(rng, [(20, 20, 30), (25, 35, 110), (10, 10, 10), (20, 60, 40)]),
+        "red": pick(rng, [(190, 30, 30), (210, 40, 50), (160, 20, 20), (200, 60, 30)]),
+        "green": pick(rng, [(20, 120, 50), (30, 140, 70), (10, 90, 40)]),
+        "blue": pick(rng, [(30, 60, 160), (25, 40, 120), (40, 90, 170)]),
+        "bold": int(rng.integers(0, 6)),
+        "ring": pick(rng, ["rings", "solid", "dot", "flower"]),
+        "stick": pick(rng, ["nodes", "plain", "segments"]),
+        "index": rng.random() < 0.25,
+        "scale": rng.uniform(0.85, 1.05),
+    }
+
+
+# Circle centres for pin tiles on a 300x400 face (x, y, colour key).
+PIN_LAYOUT = {
+    1: [(150, 200, "c")],
+    2: [(150, 115, "g"), (150, 285, "b")],
+    3: [(80, 90, "b"), (150, 200, "r"), (220, 310, "g")],
+    4: [(95, 120, "b"), (205, 120, "g"), (95, 280, "g"), (205, 280, "b")],
+    5: [(85, 100, "b"), (215, 100, "g"), (150, 200, "r"), (85, 300, "g"), (215, 300, "b")],
+    6: [(95, 85, "g"), (205, 85, "g"), (95, 210, "r"), (205, 210, "r"), (95, 320, "r"), (205, 320, "r")],
+    7: [(80, 65, "g"), (150, 105, "g"), (220, 145, "g"), (95, 245, "r"), (205, 245, "r"), (95, 340, "r"), (205, 340, "r")],
+    8: [(95, 65, "b"), (205, 65, "b"), (95, 155, "b"), (205, 155, "b"), (95, 245, "b"), (205, 245, "b"), (95, 335, "b"), (205, 335, "b")],
+    9: [(80, 85, "b"), (150, 85, "b"), (220, 85, "b"), (80, 200, "r"), (150, 200, "r"), (220, 200, "r"), (80, 315, "g"), (150, 315, "g"), (220, 315, "g")],
+}
+# Stick centres for sou tiles (x, y, colour key, tilt in degrees).
+SOU_LAYOUT = {
+    2: [(150, 115, "g", 0), (150, 285, "g", 0)],
+    3: [(150, 115, "g", 0), (95, 285, "g", 0), (205, 285, "g", 0)],
+    4: [(95, 115, "g", 0), (205, 115, "b", 0), (95, 285, "b", 0), (205, 285, "g", 0)],
+    5: [(85, 115, "g", 0), (215, 115, "b", 0), (150, 200, "r", 0), (85, 285, "b", 0), (215, 285, "g", 0)],
+    6: [(80, 115, "g", 0), (150, 115, "g", 0), (220, 115, "g", 0), (80, 285, "b", 0), (150, 285, "b", 0), (220, 285, "b", 0)],
+    7: [(150, 70, "r", 0), (80, 200, "g", 0), (150, 200, "b", 0), (220, 200, "g", 0), (80, 330, "g", 0), (150, 330, "b", 0), (220, 330, "g", 0)],
+    8: [(60, 115, "g", 0), (115, 115, "g", 25), (185, 115, "g", -25), (240, 115, "g", 0),
+        (60, 285, "b", 0), (115, 285, "b", -25), (185, 285, "b", 25), (240, 285, "b", 0)],
+    9: [(80, 70, "g", 0), (150, 70, "r", 0), (220, 70, "b", 0), (80, 200, "g", 0), (150, 200, "r", 0), (220, 200, "b", 0),
+        (80, 330, "g", 0), (150, 330, "r", 0), (220, 330, "b", 0)],
+}
+
+
+def _colour(look, key, red_five):
+    if red_five:
+        return look["red"]
+    return {"r": look["red"], "g": look["green"], "b": look["blue"], "c": look["blue"]}[key]
+
+
+def _circle(d, x, y, r, colour, look):
+    style = look["ring"]
+    if style == "solid":
+        d.ellipse((x - r, y - r, x + r, y + r), fill=colour)
+        d.ellipse((x - r * 0.35, y - r * 0.35, x + r * 0.35, y + r * 0.35), fill=(250, 248, 240))
+    elif style == "dot":
+        d.ellipse((x - r, y - r, x + r, y + r), outline=colour, width=max(3, int(r * 0.22)))
+        d.ellipse((x - r * 0.3, y - r * 0.3, x + r * 0.3, y + r * 0.3), fill=colour)
+    elif style == "flower":
+        d.ellipse((x - r, y - r, x + r, y + r), outline=colour, width=max(3, int(r * 0.15)))
+        for k in range(8):
+            a = k * math.pi / 4
+            px, py = x + math.cos(a) * r * 0.55, y + math.sin(a) * r * 0.55
+            d.ellipse((px - r * 0.17, py - r * 0.17, px + r * 0.17, py + r * 0.17), fill=colour)
+    else:  # concentric rings
+        for f in (1.0, 0.66, 0.33):
+            d.ellipse((x - r * f, y - r * f, x + r * f, y + r * f), outline=colour, width=max(2, int(r * 0.12)))
+
+
+def _stick(img, x, y, colour, tilt, look, length=120, width=30):
+    layer = Image.new("RGBA", (width + 20, length + 20), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.rounded_rectangle((10, 10, 10 + width, 10 + length), width // 2, fill=colour)
+    if look["stick"] == "nodes":
+        for f in (0.33, 0.5, 0.67):
+            yy = 10 + length * f
+            d.line((10, yy, 10 + width, yy), fill=(250, 248, 240), width=3)
+    elif look["stick"] == "segments":
+        d.line((10 + width / 2, 16, 10 + width / 2, 4 + length), fill=(250, 248, 240), width=3)
+        d.line((10, 10 + length / 2, 10 + width, 10 + length / 2), fill=(250, 248, 240), width=4)
+    layer = layer.rotate(tilt, resample=Image.BICUBIC, expand=True)
+    img.alpha_composite(layer, (int(x - layer.width / 2), int(y - layer.height / 2)))
+
+
+def font_face(code, rng, size=(300, 400), look=None):
+    """A face of the procedural set (None for 1s, which keeps the art: its bird has no simple drawing)."""
+    look = look or make_look(rng)
     n, s = code[0], code[1]
-    if code == "5z":  # haku: blank or a coloured frame
-        img = Image.new("RGBA", size, (0, 0, 0, 0))
-        if rng.random() < 0.6:
-            colour = pick(rng, [(30, 60, 160), (40, 40, 40), (30, 120, 60)])
-            w = int(rng.integers(10, 26))
-            ImageDraw.Draw(img).rounded_rectangle((40, 50, 260, 350), 20, outline=colour, width=w)
-        return img
-    if s not in "mz":
-        return None
-    font = pick(rng, FONTS)
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    ink = pick(rng, [(20, 20, 30), (25, 35, 110), (10, 10, 10)])
-    red = pick(rng, [(190, 30, 30), (210, 40, 50), (160, 20, 20)])
+    num = 5 if n == "0" else int(n)
+    red_five = n == "0"
+    if code == "5z":  # haku: blank or a coloured frame
+        if rng.random() < 0.6:
+            w = int(rng.integers(10, 26))
+            d.rounded_rectangle((40, 50, 260, 350), 20, outline=pick(rng, [look["blue"], (40, 40, 40), look["green"]]), width=w)
+        return img
     if s == "m":
-        num = NUM_KANJI[(5 if n == "0" else int(n)) - 1]
-        f1, f2 = ImageFont.truetype(font, 150), ImageFont.truetype(font, 170)
-        d.text((150, 105), num, font=f1, fill=red if n == "0" else ink, anchor="mm")
-        d.text((150, 285), "萬", font=f2, fill=red, anchor="mm")
+        f1, f2 = font(look["font"], int(150 * look["scale"])), font(look["font"], int(170 * look["scale"]))
+        d.text((150, 105), NUM_KANJI[num - 1], font=f1, fill=look["red"] if red_five else look["ink"], anchor="mm", stroke_width=look["bold"], stroke_fill=look["red"] if red_five else look["ink"])
+        d.text((150, 285), "萬", font=f2, fill=look["red"], anchor="mm", stroke_width=look["bold"], stroke_fill=look["red"])
+    elif s == "z":
+        colour = {"6z": look["green"], "7z": look["red"]}.get(code, look["ink"])
+        d.text((150, 200), HONOR_KANJI[code], font=font(look["font"], int(250 * look["scale"])), fill=colour, anchor="mm", stroke_width=look["bold"], stroke_fill=colour)
+    elif s == "p":
+        r = 125 if num == 1 else 52 if num <= 5 else 40
+        for x, y, key in PIN_LAYOUT[num]:
+            _circle(d, x, y, r, look["red"] if num == 1 and rng.random() < 0.3 else _colour(look, key, red_five), look)
     else:
-        colour = {"6z": (20, 120, 50), "7z": red}.get(code, ink)
-        d.text((150, 200), HONOR_KANJI[code], font=ImageFont.truetype(font, 250), fill=colour, anchor="mm")
+        if num == 1:
+            return None
+        length = 130 if num <= 6 else 100
+        for x, y, key, tilt in SOU_LAYOUT[num]:
+            _stick(img, x, y, _colour(look, key, red_five), tilt, look, length=length, width=26 if num >= 6 else 32)
+    if look["index"] and s in "mps":  # small corner index, as on beginner sets
+        d.text((22, 18), str(num), font=font(FONTS[0], 70), fill=look["red"] if red_five else look["ink"], anchor="lt")
     return img
 
 
-def face(code, rng, kind=None):
-    """kind: "font", "regular" or "black" to force one look (a whole hand shares it)."""
+def face(code, rng, kind=None, look=None):
+    """kind: "font", "regular" or "black" to force one look (a whole hand shares it, and its `look`)."""
     r = rng.random()
     if kind is not None:
         r = {"font": 0.0, "regular": 0.5, "black": 0.9}[kind]
-    if r < 0.25:
-        f = font_face(code, rng)
+    if r < 0.4:
+        f = font_face(code, rng, look=look)
         if f is not None:
             return f, False
-    dark = r > 0.85
+    dark = r > 0.88
     img = art("Black" if dark else "Regular", code).copy()
     # Stroke weight and hue drift between physical sets.
     if rng.random() < 0.3:
@@ -85,7 +191,8 @@ def make_style(rng):
     """One physical set: the same look for every tile of a hand."""
     r = rng.random()
     return {
-        "kind": "font" if r < 0.25 else "black" if r > 0.88 else "regular",
+        "kind": "font" if r < 0.4 else "black" if r > 0.9 else "regular",
+        "look": make_look(rng),
         "body": tuple(int(c) for c in np.clip(np.array(pick(rng, [(250, 248, 240), (245, 240, 225), (255, 255, 255), (235, 232, 222)])) + rng.integers(-12, 8, 3), 0, 255)),
         "back": pick(rng, [(40, 110, 60), (30, 70, 140), (220, 170, 40), (200, 90, 40), (60, 60, 60), (230, 230, 230)]),
         "edge": rng.uniform(0.0, 0.18),
@@ -98,7 +205,7 @@ def tile_image(code, rng, tw=72, th=96, style=None):
     """One upright tile: body, coloured back edge at the bottom, face art."""
     if style is None:
         return _tile(code, rng, tw, th, *face(code, rng), None)
-    return _tile(code, rng, tw, th, *face(code, rng, style["kind"]), style)
+    return _tile(code, rng, tw, th, *face(code, rng, style["kind"], style["look"]), style)
 
 
 def _tile(code, rng, tw, th, f, dark, style):

@@ -2,13 +2,16 @@
 // every built asset to PRECACHE and sets VERSION from them.
 const VERSION = "v2";
 const CACHE = `nanikiru-${VERSION}`;
+// The photo model (~470 KB) is fetched only by people who use "Desde foto", then kept in its own cache
+// that outlives app updates; it is replaced only when the model itself changes (MODEL_VERSION).
+const MODEL_VERSION = "dev";
+const MODEL_CACHE = `nanikiru-model-${MODEL_VERSION}`;
+const MODEL_FILES = ["/models/tile-model.json", "/models/tile-model.bin"];
 const PRECACHE = [
   "/",
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png",
-  "/models/tile-model.json",
-  "/models/tile-model.bin",
   "/tiles/1m.svg",
   "/tiles/1p.svg",
   "/tiles/1s.svg",
@@ -55,7 +58,16 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(async (keys) => {
+        // Someone who used the photo reader keeps it offline: fetch the new model before dropping the old.
+        const hadModel = keys.some((k) => k.startsWith("nanikiru-model-") && k !== MODEL_CACHE);
+        if (hadModel && !keys.includes(MODEL_CACHE)) {
+          await caches.open(MODEL_CACHE).then((c) => c.addAll(MODEL_FILES)).catch(() => {});
+        }
+        const keep = (await caches.has(MODEL_CACHE)) ? [CACHE, MODEL_CACHE] : [CACHE];
+        // Without the new model (offline update), keep the old one rather than none.
+        await Promise.all(keys.filter((k) => !keep.includes(k) && !(k.startsWith("nanikiru-model-") && keep.length === 1)).map((k) => caches.delete(k)));
+      })
       .then(() => self.clients.claim()),
   );
 });
@@ -78,6 +90,19 @@ self.addEventListener("fetch", (event) => {
         .open(CACHE)
         .then((cache) => cache.match("/"))
         .then((cached) => cached || fetch(request)),
+    );
+    return;
+  }
+
+  if (MODEL_FILES.includes(url.pathname)) {
+    event.respondWith(
+      caches.open(MODEL_CACHE).then(async (cache) => {
+        const hit = (await cache.match(request)) || (await caches.match(request));
+        if (hit) return hit;
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+      }),
     );
     return;
   }
