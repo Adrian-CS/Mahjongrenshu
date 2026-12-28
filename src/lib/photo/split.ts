@@ -135,7 +135,8 @@ export function handCandidates(img: Rgb): Quad[] {
     return { x: rx + bcx, y: ry + bcy };
   }) as Quad;
   const row = bestTileRow(turned, box);
-  const out = row ? [row.envelope, row.quad, extendRow(turned, row.envelope), band] : [band];
+  const edges = edgeRow(turned, box);
+  const out = [...(row ? [row.envelope, row.quad, extendRow(turned, row.envelope)] : []), ...(edges ? [edges] : []), band];
   // Drop near duplicates.
   const same = (p: Quad, q: Quad) => p.every((c, i) => dist(c, q[i]) < 3);
   return out.filter((q, i) => !out.slice(0, i).some((p) => same(p, q))).map(back);
@@ -229,6 +230,72 @@ function extendRow(img: Rgb, q: Quad): Quad {
   };
   return [along(q[0], q[1], dl), along(q[0], q[1], q[1].x - q[0].x + dr), along(q[3], q[2], q[2].x - q[3].x + dr), along(q[3], q[2], dl)] as Quad;
 }
+
+/**
+ * The row outlined from edges rather than brightness, for tiles about as light as the table or a
+ * row at an angle: within the texture box, the columns with texture (bridging small gaps such as
+ * the drawn tile's) give the ends, and lines fitted to each column's first and last edge give the
+ * top and bottom, so a trapezoid seen at an angle stays one.
+ */
+function edgeRow(img: Rgb, box: Box): Quad | null {
+  const { width: W, height: H } = img;
+  const { dx, dy } = gradients(blur3(gray(img), W, H), W, H);
+  const y0 = Math.max(1, Math.round(box.y - box.h * 0.15)), y1 = Math.min(H - 2, Math.round(box.y + box.h * 1.15));
+  const x0 = Math.max(1, Math.round(box.x - box.w * 0.1)), x1 = Math.min(W - 2, Math.round(box.x + box.w * 1.1));
+  const tops: [number, number][] = [], bottoms: [number, number][] = [];
+  const dens = new Float32Array(x1 - x0 + 1), top = new Int32Array(x1 - x0 + 1), bottom = new Int32Array(x1 - x0 + 1);
+  for (let x = x0; x <= x1; x++) {
+    let n = 0, first = -1, last = -1;
+    for (let y = y0; y <= y1; y++)
+      if (dx[y * W + x] + dy[y * W + x] > EDGE_ROW) {
+        n++;
+        if (first < 0) first = y;
+        last = y;
+      }
+    dens[x - x0] = n / (y1 - y0 + 1);
+    top[x - x0] = first;
+    bottom[x - x0] = last + 1;
+  }
+  const inBox = Array.from(dens.slice(Math.max(0, box.x - x0), box.x + box.w - x0));
+  const level = percentile(inBox, 0.5) * 0.35;
+  if (!(level > 0)) return null;
+  // Longest run of textured columns, bridging gaps up to about half a tile.
+  const bridge = Math.round(box.h * 0.6);
+  let best: [number, number] | null = null;
+  for (let i = 0; i < dens.length; ) {
+    if (dens[i] < level) {
+      i++;
+      continue;
+    }
+    let j = i, last = i;
+    for (let gap = 0; j < dens.length && gap <= bridge; j++) {
+      if (dens[j] >= level) {
+        last = j;
+        gap = 0;
+      } else gap++;
+    }
+    if (!best || last - i > best[1] - best[0]) best = [i, last];
+    i = last + 1;
+  }
+  if (!best) return null;
+  for (let i = best[0]; i <= best[1]; i++)
+    if (dens[i] >= level) {
+      tops.push([i + x0, top[i]]);
+      bottoms.push([i + x0, bottom[i]]);
+    }
+  const t = fitLine(tops), b = fitLine(bottoms);
+  if (!t || !b) return null;
+  const xl = best[0] + x0, xr = best[1] + x0 + 1;
+  const q = [
+    { x: xl, y: t[0] * xl + t[1] },
+    { x: xr, y: t[0] * xr + t[1] },
+    { x: xr, y: b[0] * xr + b[1] },
+    { x: xl, y: b[0] * xl + b[1] },
+  ] as Quad;
+  const h = (q[3].y - q[0].y + q[2].y - q[1].y) / 2;
+  return h > 4 && q[3].y > q[0].y && q[2].y > q[1].y && xr - xl > h * 2 ? q : null;
+}
+const EDGE_ROW = 24;
 
 const MAX_ROW = 15;
 
@@ -552,12 +619,11 @@ function unwarp(img: Rgb, q: Quad): Rgb {
 }
 
 /**
- * How well an outline fits the row, from texture (edge density, 0–1): inside it, and in bands just
- * outside it above, below, left and right. A good outline has textured tiles inside and plain table
- * around; a strip through the middle of the tiles has tile texture above and below it; a loose one
- * takes in plain table.
+ * Texture (share of pixels on a strong edge) inside an outline and in thin bands just above and
+ * below it. An outline across the middle of the tiles has as much texture right above it as inside;
+ * one around the row has the plain table or the tiles' edge there.
  */
-export function outlineFit(img: Rgb, q: Quad): { inside: number; above: number; below: number; left: number; right: number } {
+export function outlineFit(img: Rgb, q: Quad): { inside: number; above: number; below: number } {
   const { width: W, height: H, data } = img;
   const lum = (x: number, y: number) => {
     const i = (Math.min(H - 1, Math.max(0, Math.round(y))) * W + Math.min(W - 1, Math.max(0, Math.round(x)))) * 4;
@@ -568,25 +634,14 @@ export function outlineFit(img: Rgb, q: Quad): { inside: number; above: number; 
     if (p.x < 1 || p.y < 1 || p.x > W - 2 || p.y > H - 2) return 0;
     return Math.abs(lum(p.x + 1, p.y) - lum(p.x - 1, p.y)) + Math.abs(lum(p.x, p.y + 1) - lum(p.x, p.y - 1)) > 40 ? 1 : 0;
   };
-  const h = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2, w = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2;
-  const tileU = (0.75 * h) / Math.max(1, w); // one tile width, in u
-  const area = (u0: number, u1: number, v0: number, v1: number) => {
-    let n = 0, hit = 0;
-    for (let i = 0; i < 24; i++)
-      for (let j = 0; j < 8; j++) {
-        hit += edge(u0 + ((u1 - u0) * (i + 0.5)) / 24, v0 + ((v1 - v0) * (j + 0.5)) / 8);
-        n++;
-      }
-    return hit / n;
+  // Two offset grids of samples, so thin strokes are not missed between them.
+  const area = (v0: number, v1: number) => {
+    let hit = 0;
+    for (const [du, dv] of [[0, 0], [0.5, 0.5]])
+      for (let i = 0; i < 24; i++) for (let j = 0; j < 8; j++) hit += edge((i + du + 0.25) / 24, v0 + ((v1 - v0) * (j + dv + 0.25)) / 8);
+    return hit / (2 * 24 * 8);
   };
-  const a = (u0: number, u1: number, v0: number, v1: number) => (area(u0, u1, v0, v1) + area(u0 + (u1 - u0) / 48, u1, v0 + (v1 - v0) / 16, v1)) / 2;
-  return {
-    inside: a(0, 1, 0.1, 0.9),
-    above: a(0, 1, -0.4, -0.15),
-    below: a(0, 1, 1.15, 1.4),
-    left: a(-tileU * 1.2, -tileU * 0.3, 0.1, 0.9),
-    right: a(1 + tileU * 0.3, 1 + tileU * 1.2, 0.1, 0.9),
-  };
+  return { inside: area(0.1, 0.9), above: area(-0.16, -0.04), below: area(1.04, 1.16) };
 }
 
 /** The axis-aligned box as an outline (tests, callers without a tilt). */

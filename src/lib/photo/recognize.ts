@@ -87,10 +87,10 @@ export function locate(model: TileModel, img: Rgb, quads: Quad[], n: number): { 
   for (const quad of quads) {
     const r = readOutline(model, img, quad, n);
     // Ruled out, however confidently it reads (kept only if nothing else is left): a cut whose tiles
-    // are not about 3:4 (taller with their side showing), or an outline with tile texture right
-    // above or below it, i.e. a strip across the tiles rather than the whole row.
+    // are not about 3:4 (taller with their side showing), or an outline with as much texture right
+    // above it as inside, i.e. a strip across the tiles rather than the whole row.
     const fit = outlineFit(img, quad);
-    const plausible = r.aspect >= MIN_ASPECT && r.aspect <= MAX_ASPECT && Math.max(fit.above, fit.below) <= STRIP * fit.inside;
+    const plausible = r.aspect >= MIN_ASPECT && r.aspect <= MAX_ASPECT && fit.above <= STRIP * fit.inside;
     const score = plausible ? r.score : r.score - 1e6;
     if (!best || score > best.score) best = { quad, guesses: r.guesses, score };
   }
@@ -99,8 +99,8 @@ export function locate(model: TileModel, img: Rgb, quads: Quad[], n: number): { 
 
 /** Height over width of the tiles a cut makes, for a plausible outline. */
 const MIN_ASPECT = 0.9, MAX_ASPECT = 2.2;
-/** Texture just outside, above or below, as a share of the texture inside, for a strip. */
-const STRIP = 0.7;
+/** Texture right above an outline, as a share of the texture inside, from which it is a strip. */
+const STRIP = 0.9;
 
 export function readOutline(model: TileModel, img: Rgb, q: Quad, n: number): { guesses: Guess[]; score: number; aspect: number } {
   const { img: upright, candidates } = rectify(img, q, n);
