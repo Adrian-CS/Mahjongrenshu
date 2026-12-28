@@ -232,6 +232,7 @@ export const practica: Messages = {
     en: "Move each corner onto a corner of the hand (if the photo is at an angle, follow the shape of the row) and check that the lines separate the tiles.",
     ja: "各角を手牌の角に合わせてください（斜めから撮った写真なら列の形に沿わせます）。線が牌を正しく区切っているか確認してください。",
   },
+  "Buscando la mano…": { en: "Looking for the hand…", ja: "手牌を探しています…" },
   "Esquina superior izquierda": { en: "Top-left corner", ja: "左上の角" },
   "Esquina superior derecha": { en: "Top-right corner", ja: "右上の角" },
   "Esquina inferior derecha": { en: "Bottom-right corner", ja: "右下の角" },
@@ -257,6 +258,10 @@ export const practica: Messages = {
   "Esto es lo que veo. Toca un tile para corregirlo.": {
     en: "This is what I see. Tap a tile to fix it.",
     ja: "読み取り結果です。牌をタップすると修正できます。",
+  },
+  "1 tile dudoso: revísalo. Los demás también pueden estar mal.": {
+    en: "1 doubtful tile: check it. The others may be wrong too.",
+    ja: "自信のない牌が 1 枚あります。確認してください。ほかの牌も間違っている可能性があります。",
   },
   "{n} tiles dudosos: revísalos. Los demás también pueden estar mal.": {
     en: "{n} doubtful tiles: check them. The others may be wrong too.",

@@ -5,9 +5,9 @@ import { TILE_KINDS, type Tile } from "@/lib/mahjong";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { msg } from "@/lib/i18n/msg";
 import { loadTileModel } from "@/lib/photo/classifier";
-import { isDoubtful, recognize, type Guess } from "@/lib/photo/recognize";
+import { isDoubtful, locate, type Guess } from "@/lib/photo/recognize";
 import type { RecognizeRequest } from "@/lib/photo/worker";
-import { cutLines, findHand, rectify, type Pt, type Quad, type Rgb } from "@/lib/photo/split";
+import { cutLines, findHand, handCandidates, rectify, type Pt, type Quad, type Rgb } from "@/lib/photo/split";
 import { TileDisplay } from "./TileDisplay";
 
 const MAX_SIDE = 1280;
@@ -25,6 +25,18 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
   const [count, setCount] = useState(14);
   const [guesses, setGuesses] = useState<Guess[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
+  // Every change (photo, corners, tile count) starts a new job: a reading that comes back for an
+  // older one is dropped, so it never shows the result of an outline the user has since moved.
+  const job = useRef(0);
+  const bump = () => {
+    job.current++;
+    setBusy(false);
+    setLocating(false);
+    return job.current;
+  };
+  // Finding the hand already reads it: reused by "Reconocer" while outline and count are unchanged.
+  const located = useRef<{ quad: Quad; n: number; guesses: Guess[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -34,6 +46,9 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
   const open = async (file: File) => {
     setError(null);
     setGuesses(null);
+    setQuad(null);
+    located.current = null;
+    bump();
     try {
       // Decode already scaled down where the browser can: a 48 MP photo decoded whole takes ~190 MB.
       const probe = await createImageBitmap(file, { resizeWidth: 64, resizeQuality: "low" }).catch(() => null);
@@ -55,7 +70,20 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
       const rgb = { data, width: w, height: h };
       const url = await new Promise<string>((res) => canvas.toBlob((b) => res(URL.createObjectURL(b!)), "image/jpeg", 0.9));
       setImg({ url, rgb });
-      setQuad(findHand(rgb));
+      setQuad(null);
+      const id = bump();
+      setLocating(true);
+      const n = count;
+      try {
+        const r = await recognizeOffThread({ id, data: rgb.data as Uint8ClampedArray, width: w, height: h, n });
+        if (id !== job.current) return;
+        located.current = { quad: r.quad, n, guesses: r.guesses };
+        setQuad(r.quad);
+      } catch {
+        if (id === job.current) setQuad(findHand(rgb)); // no model (offline before first use): outline only
+      } finally {
+        if (id === job.current) setLocating(false);
+      }
     } catch {
       setError(t("No se pudo abrir la imagen."));
     }
@@ -66,18 +94,26 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
 
   const read = async () => {
     if (!img || !quad) return;
-    setBusy(true);
     setError(null);
+    const pre = located.current;
+    if (pre && pre.quad === quad && pre.n === count) {
+      setGuesses(pre.guesses);
+      return;
+    }
+    const id = bump();
+    setBusy(true);
     try {
-      setGuesses(await recognizeOffThread({ data: img.rgb.data as Uint8ClampedArray, width: img.rgb.width, height: img.rgb.height, quad, n: count }));
+      const r = await recognizeOffThread({ id, data: img.rgb.data as Uint8ClampedArray, width: img.rgb.width, height: img.rgb.height, quads: [quad], n: count });
+      if (id === job.current) setGuesses(r.guesses);
     } catch (e) {
+      if (id !== job.current) return;
       setError(
         String(e).includes("timeout")
           ? t("El reconocimiento tarda demasiado en este dispositivo. Prueba con otra foto.")
           : t("No se pudo cargar el reconocedor. Abre la app con conexión una vez para guardarlo."),
       );
     } finally {
-      setBusy(false);
+      if (id === job.current) setBusy(false);
     }
   };
 
@@ -89,7 +125,7 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
   };
   const setTile = (i: number, tile: Tile) => {
     if (copies(i)[tile] >= 4) return;
-    setGuesses((g) => g && g.map((x, k) => (k === i ? { ...x, tile, confidence: 1, unstable: false, reassigned: false, rivalGap: Infinity } : x)));
+    setGuesses((g) => g && g.map((x, k) => (k === i ? { ...x, tile, confidence: 1, reassigned: false } : x)));
     setEditing(null);
     setShowAll(false);
   };
@@ -132,12 +168,18 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
           <p className="text-sm text-muted">
             {t("Lleva cada esquina a una esquina de la mano (si la foto está en ángulo, sigue la forma de la fila) y comprueba que las líneas separan los tiles.")}
           </p>
+          {locating && <p className="text-sm">{t("Buscando la mano…")}</p>}
+          {!quad && (
+            // eslint-disable-next-line @next/next/no-img-element -- local object URL
+            <img src={img.url} alt="" className="block w-full rounded-lg opacity-70" />
+          )}
           {quad && (
             <Cropper
               url={img.url}
               rgb={img.rgb}
               quad={quad}
               onQuad={(q) => {
+                bump();
                 setQuad(q);
                 setGuesses(null);
               }}
@@ -148,7 +190,16 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
             <span className="text-muted">{t("Tiles en la foto:")}</span>
             <div className="seg" role="group" aria-label={t("Tiles en la foto:")}>
               {[13, 14].map((n) => (
-                <button key={n} type="button" onClick={() => (setCount(n), setGuesses(null))} aria-pressed={count === n}>
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => {
+                    bump();
+                    setCount(n);
+                    setGuesses(null);
+                  }}
+                  aria-pressed={count === n}
+                >
                   {n}
                 </button>
               ))}
@@ -156,7 +207,7 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
             <button type="button" onClick={() => fileRef.current?.click()} className="btn btn-ghost btn-sm">
               {t("Otra foto")}
             </button>
-            <button type="button" onClick={read} disabled={busy} className="btn btn-primary btn-sm">
+            <button type="button" onClick={read} disabled={busy || locating || !quad} className="btn btn-primary btn-sm">
               {busy ? t("Reconociendo…") : t("Reconocer")}
             </button>
           </div>
@@ -170,7 +221,9 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
           {doubtful > 0 && (
             <p className="text-sm">
               <span className="mr-1 inline-block rounded bg-amber-300/80 px-1 text-xs font-bold text-black">?</span>
-              {t("{n} tiles dudosos: revísalos. Los demás también pueden estar mal.", { n: doubtful })}
+              {doubtful === 1
+                ? t("1 tile dudoso: revísalo. Los demás también pueden estar mal.")
+                : t("{n} tiles dudosos: revísalos. Los demás también pueden estar mal.", { n: doubtful })}
             </p>
           )}
           <div className="flex flex-wrap gap-1">
@@ -216,42 +269,63 @@ export function PhotoInput({ onDone, onCancel }: { onDone: (tiles: Tile[]) => vo
 }
 
 let sharedWorker: Worker | null = null;
-const TIMEOUT_MS = 30000;
+const pending = new Map<number, { resolve: (r: Located) => void; reject: (e: Error) => void }>();
+const TIMEOUT_MS = 45000;
+type Located = { quad: Quad; guesses: Guess[] };
 
 /**
  * Recognition in a worker (the page stays responsive), kept alive between readings so the model loads
- * once; on the main thread where workers fail. Gives up after TIMEOUT_MS.
+ * once; on the main thread where workers fail. Replies are matched to requests by id. Gives up after
+ * TIMEOUT_MS.
  */
-function recognizeOffThread(req: RecognizeRequest): Promise<Guess[]> {
-  const inline = async () => recognize(await loadTileModel(), req, req.quad, req.n);
+function recognizeOffThread(req: RecognizeRequest): Promise<Located> {
+  const inline = async () => {
+    const img = { data: req.data, width: req.width, height: req.height };
+    return locate(await loadTileModel(), img, req.quads ?? handCandidates(img), req.n);
+  };
   if (typeof Worker === "undefined") return inline();
-  return new Promise<Guess[]>((resolve, reject) => {
-    let worker: Worker;
-    try {
-      worker = sharedWorker ??= new Worker(new URL("../lib/photo/worker.ts", import.meta.url));
-    } catch {
-      return inline().then(resolve, reject);
-    }
-    const drop = () => {
+  let worker: Worker;
+  try {
+    worker = sharedWorker ??= startWorker();
+  } catch {
+    return inline();
+  }
+  return new Promise<Located>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(req.id);
       worker.terminate();
       if (sharedWorker === worker) sharedWorker = null;
-    };
-    const timer = setTimeout(() => {
-      drop();
       reject(new Error("timeout"));
     }, TIMEOUT_MS);
-    worker.onmessage = (e: MessageEvent<{ ok: boolean; guesses?: Guess[]; error?: string }>) => {
-      clearTimeout(timer);
-      if (e.data.ok) resolve(e.data.guesses!);
-      else reject(new Error(e.data.error));
-    };
-    worker.onerror = () => {
-      clearTimeout(timer);
-      drop();
-      inline().then(resolve, reject);
-    };
+    pending.set(req.id, {
+      resolve: (r) => (clearTimeout(timer), resolve(r)),
+      reject: (e) => {
+        clearTimeout(timer);
+        // The worker itself failed: read on the main thread instead.
+        if (e.message === "worker") inline().then(resolve, reject);
+        else reject(e);
+      },
+    });
     worker.postMessage(req);
   });
+}
+
+function startWorker(): Worker {
+  const w = new Worker(new URL("../lib/photo/worker.ts", import.meta.url));
+  w.onmessage = (e: MessageEvent<{ id: number; ok: boolean; quad?: Quad; guesses?: Guess[]; error?: string }>) => {
+    const p = pending.get(e.data.id);
+    pending.delete(e.data.id);
+    if (!p) return;
+    if (e.data.ok) p.resolve({ quad: e.data.quad!, guesses: e.data.guesses! });
+    else p.reject(new Error(e.data.error));
+  };
+  w.onerror = () => {
+    w.terminate();
+    if (sharedWorker === w) sharedWorker = null;
+    for (const p of pending.values()) p.reject(new Error("worker"));
+    pending.clear();
+  };
+  return w;
 }
 
 const CORNER_NAMES = [

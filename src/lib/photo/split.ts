@@ -101,22 +101,252 @@ export type Quad = [Pt, Pt, Pt, Pt];
  * Only a starting point: the user drags the corners before recognition.
  */
 export function findHand(img: Rgb): Quad {
+  return handCandidates(img)[0];
+}
+
+/**
+ * Likely outlines of the hand, the likeliest first (the classifier picks among them: see
+ * `locate` in recognize.ts). The whole photo's dominant angle is found first (tile tops and bottoms
+ * are long aligned edges) and the photo turned upright. There, the row of tile faces gives a
+ * four-sided outline (perspective included), as found and lengthened over tile texture at its ends;
+ * the band of rows with most texture, turned by its own angle, is the fallback for photos where tile
+ * faces do not stand out from the table.
+ */
+export function handCandidates(img: Rgb): Quad[] {
   const small = shrink(img, 640);
   const k = img.width / small.width;
   const a0 = rowAngle(small, { x: 0, y: 0, w: small.width, h: small.height }, 25);
   const turned = turn(small, a0);
-  const box = findBox(turned);
-  const a = a0 + rowAngle(turned, box, 4);
-  // Box corners, turned by the refinement around the box centre, then back into the photo.
-  const bcx = box.x + box.w / 2, bcy = box.y + box.h / 2;
-  const da = a - a0;
   const cx = small.width / 2, cy = small.height / 2;
+  // `turned` sampled the photo turned by a0: map its points back.
+  const back = (q: Quad) =>
+    q.map((p) => {
+      const [ux, uy] = rot(p.x - cx, p.y - cy, a0);
+      return { x: Math.min(img.width, Math.max(0, (ux + cx) * k)), y: Math.min(img.height, Math.max(0, (uy + cy) * k)) };
+    }) as Quad;
+  const box = findBox(turned);
+  const da = rowAngle(turned, box, 4);
+  // Box corners, turned by the refinement around the box centre.
+  const bcx = box.x + box.w / 2, bcy = box.y + box.h / 2;
   const corners: [number, number][] = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]];
-  return corners.map(([x, y]) => {
+  const band = corners.map(([x, y]) => {
     const [rx, ry] = rot(x - bcx, y - bcy, da);
-    const [ux, uy] = rot(rx + bcx - cx, ry + bcy - cy, a0); // `turned` sampled the photo turned by a0
-    return { x: Math.min(img.width, Math.max(0, (ux + cx) * k)), y: Math.min(img.height, Math.max(0, (uy + cy) * k)) };
+    return { x: rx + bcx, y: ry + bcy };
   }) as Quad;
+  const row = bestTileRow(turned, box);
+  const out = row ? [row, extendRow(turned, row), band] : [band];
+  // Drop near duplicates.
+  const same = (p: Quad, q: Quad) => p.every((c, i) => dist(c, q[i]) < 3);
+  return out.filter((q, i) => !out.slice(0, i).some((p) => same(p, q))).map(back);
+}
+
+/** Threshold between the two main brightness groups of `values` (Otsu). */
+function otsu(values: Float32Array): number {
+  const hist = new Float64Array(256);
+  for (const v of values) hist[Math.min(255, Math.max(0, Math.round(v)))]++;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let wB = 0, sB = 0, best = 0, t = 128;
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i];
+    if (!wB || wB === values.length) continue;
+    sB += i * hist[i];
+    const mB = sB / wB, mF = (sum - sB) / (values.length - wB);
+    const between = wB * (values.length - wB) * (mB - mF) ** 2;
+    if (between > best) {
+      best = between;
+      t = i;
+    }
+  }
+  return t;
+}
+
+interface Blob {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  area: number;
+  pixels: number[];
+}
+
+/**
+ * The hand as a row of tile faces: tile bodies are light and their tops line up, so the light
+ * regions (above an Otsu threshold) of about the same height side by side are the hand, whether
+ * tiles touch (one long region) or not (one per tile). Their top, bottom, left and right edges give
+ * four lines, so a row seen at an angle gets a four-sided outline. Null when no such row stands
+ * out (a white table, say): then the texture band is used instead.
+ */
+function bestTileRow(img: Rgb, box: Box): Quad | null {
+  // Light tiles or dark ones (the black sets); only a row inside the textured band counts, and the
+  // longer one wins.
+  const rows = [findTileRow(img, false), findTileRow(img, true)].filter((r): r is TileRow => {
+    if (!r) return false;
+    const mid = (r.quad[0].y + r.quad[3].y + r.quad[1].y + r.quad[2].y) / 4;
+    return mid > box.y && mid < box.y + box.h;
+  });
+  return rows.sort((a, b) => b.score - a.score)[0]?.quad ?? null;
+}
+
+/**
+ * Lengthens the row sideways over tile-like texture between its top and bottom lines: a tile set
+ * apart (the drawn one), or one whose body did not pass the brightness test, still belongs to it.
+ */
+function extendRow(img: Rgb, q: Quad): Quad {
+  const { width: W, height: H } = img;
+  const { dx, dy } = gradients(blur3(gray(img), W, H), W, H);
+  const h = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2;
+  const density = (x: number) => {
+    const u = (x - (q[0].x + q[3].x) / 2) / Math.max(1, (q[1].x + q[2].x) / 2 - (q[0].x + q[3].x) / 2);
+    const top = q[0].y + (q[1].y - q[0].y) * u, bottom = q[3].y + (q[2].y - q[3].y) * u;
+    const y0 = Math.max(0, Math.round(top + (bottom - top) * 0.15)), y1 = Math.min(H - 1, Math.round(bottom - (bottom - top) * 0.15));
+    let n = 0;
+    for (let y = y0; y <= y1; y++) if (dx[y * W + x] + dy[y * W + x] > 40) n++;
+    return n / Math.max(1, y1 - y0 + 1);
+  };
+  const xl = Math.round((q[0].x + q[3].x) / 2), xr = Math.round((q[1].x + q[2].x) / 2);
+  const inside: number[] = [];
+  for (let x = Math.max(0, xl); x <= Math.min(W - 1, xr); x++) inside.push(density(x));
+  const level = percentile(inside, 0.5) * 0.35;
+  const bridge = Math.round(h * 0.6);
+  const reach = (from: number, step: number) => {
+    let last = from;
+    for (let x = from + step, gap = 0; x >= 0 && x < W && gap <= bridge; x += step) {
+      if (density(x) >= level) {
+        last = x;
+        gap = 0;
+      } else gap++;
+    }
+    return last;
+  };
+  const dl = reach(xl, -1) - xl, dr = reach(xr, 1) - xr;
+  // Move each side along the top and bottom lines.
+  const along = (a: Pt, b: Pt, d: number): Pt => {
+    const len = Math.max(1, b.x - a.x);
+    return { x: a.x + d, y: a.y + ((b.y - a.y) * d) / len };
+  };
+  return [along(q[0], q[1], dl), along(q[0], q[1], q[1].x - q[0].x + dr), along(q[3], q[2], q[2].x - q[3].x + dr), along(q[3], q[2], dl)] as Quad;
+}
+
+interface TileRow {
+  quad: Quad;
+  score: number;
+}
+
+function findTileRow(img: Rgb, dark: boolean): TileRow | null {
+  const { width: W, height: H, data } = img;
+  const lum = new Float32Array(W * H);
+  const sat = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+    lum[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  const t = otsu(lum);
+  const mask = new Uint8Array(W * H);
+  if (dark) for (let i = 0; i < W * H; i++) mask[i] = lum[i] < t && lum[i] < 110 ? 1 : 0;
+  else for (let i = 0; i < W * H; i++) mask[i] = lum[i] > Math.max(t, 110) && sat[i] < 70 ? 1 : 0;
+  // Connected light regions (4-neighbours).
+  const label = new Int32Array(W * H).fill(-1);
+  const blobs: Blob[] = [];
+  const stack: number[] = [];
+  for (let s = 0; s < W * H; s++) {
+    if (!mask[s] || label[s] >= 0) continue;
+    const blob: Blob = { x0: W, x1: 0, y0: H, y1: 0, area: 0, pixels: [] };
+    label[s] = blobs.length;
+    stack.push(s);
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % W, y = (i - x) / W;
+      blob.area++;
+      blob.pixels.push(i);
+      if (x < blob.x0) blob.x0 = x;
+      if (x > blob.x1) blob.x1 = x;
+      if (y < blob.y0) blob.y0 = y;
+      if (y > blob.y1) blob.y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1])
+        if (j >= 0 && mask[j] && label[j] < 0) {
+          label[j] = blobs.length;
+          stack.push(j);
+        }
+    }
+    blobs.push(blob);
+  }
+  const hOf = (b: Blob) => b.y1 - b.y0 + 1, wOf = (b: Blob) => b.x1 - b.x0 + 1;
+  // Tile-like: not tiny, at least about one tile wide, mostly filled, not the whole picture.
+  const cand = blobs.filter((b) => {
+    const h = hOf(b), w = wOf(b);
+    return h >= 8 && h < H * 0.6 && w >= h * 0.45 && b.area >= 0.45 * w * h;
+  });
+  // Rows: blobs of similar height whose middles line up. Score: row length in tile heights.
+  let best: { blobs: Blob[]; score: number } | null = null;
+  for (const seed of cand) {
+    const h = hOf(seed), mid = (seed.y0 + seed.y1) / 2;
+    const row = cand.filter((b) => Math.abs(hOf(b) - h) < h * 0.25 && Math.abs((b.y0 + b.y1) / 2 - mid) < h * 0.3);
+    const score = row.reduce((acc, b) => acc + wOf(b), 0) / h;
+    if (!best || score > best.score) best = { blobs: row, score };
+  }
+  if (!best || best.score < 4) return null;
+  const row = best.blobs.sort((a, b) => a.x0 - b.x0);
+  // Edge samples: per column the top and bottom of the row, per line its left and right end.
+  const tops: [number, number][] = [], bottoms: [number, number][] = [], lefts: [number, number][] = [], rights: [number, number][] = [];
+  const colTop = new Map<number, number>(), colBot = new Map<number, number>();
+  for (const b of row)
+    for (const i of b.pixels) {
+      const x = i % W, y = (i - x) / W;
+      if (!colTop.has(x) || y < colTop.get(x)!) colTop.set(x, y);
+      if (!colBot.has(x) || y > colBot.get(x)!) colBot.set(x, y + 1);
+    }
+  for (const [x, y] of colTop) tops.push([x, y]);
+  for (const [x, y] of colBot) bottoms.push([x, y]);
+  const first = row[0], last = row[row.length - 1];
+  const ends = (b: Blob, left: boolean) => {
+    const line = new Map<number, number>();
+    for (const i of b.pixels) {
+      const x = i % W, y = (i - x) / W;
+      if (!line.has(y) || (left ? x < line.get(y)! : x > line.get(y)!)) line.set(y, left ? x : x + 1);
+    }
+    return [...line].map(([y, x]) => [y, x] as [number, number]);
+  };
+  lefts.push(...ends(first, true));
+  rights.push(...ends(last, false));
+  const top = fitLine(tops), bottom = fitLine(bottoms), left = fitLine(lefts), right = fitLine(rights);
+  if (!top || !bottom || !left || !right) return null;
+  // Corners: where the horizontal lines (y = a x + b) meet the vertical ones (x = c y + d).
+  const meet = (hl: [number, number], vl: [number, number]): Pt => {
+    const [a, b] = hl, [c, d] = vl;
+    const y = (a * d + b) / (1 - a * c);
+    return { x: c * y + d, y };
+  };
+  const q = [meet(top, left), meet(top, right), meet(bottom, right), meet(bottom, left)] as Quad;
+  // A sane outline only: wider than tall, corners in order.
+  const w = dist(q[0], q[1]), h = dist(q[0], q[3]);
+  if (!(w > h * 2) || q[1].x <= q[0].x || q[2].x <= q[3].x || q[3].y <= q[0].y || q[2].y <= q[1].y) return null;
+  return { quad: q, score: best.score };
+}
+
+/**
+ * Least-squares line v = a u + b through (u, v) samples, refitted without the worst quarter (art
+ * reaching the edge, a shadow): [a, b], or null for too few samples.
+ */
+function fitLine(pts: [number, number][]): [number, number] | null {
+  let use = pts;
+  let line: [number, number] | null = null;
+  for (let pass = 0; pass < 3 && use.length >= 3; pass++) {
+    let su = 0, sv = 0, suu = 0, suv = 0;
+    for (const [u, v] of use) {
+      su += u;
+      sv += v;
+      suu += u * u;
+      suv += u * v;
+    }
+    const n = use.length, den = n * suu - su * su;
+    const a = den ? (n * suv - su * sv) / den : 0;
+    line = [a, (sv - a * su) / n];
+    const [la, lb] = line;
+    use = [...use].sort((p, q) => Math.abs(p[1] - la * p[0] - lb) - Math.abs(q[1] - la * q[0] - lb)).slice(0, Math.ceil(use.length * 0.75));
+  }
+  return line;
 }
 
 function rot(x: number, y: number, a: number): [number, number] {

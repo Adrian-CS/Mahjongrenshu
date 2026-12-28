@@ -1,7 +1,7 @@
 """Synthetic photos of whole hands (for an end-to-end test of finding, splitting and classifying).
 
 Each hand is one set (same tile style), turned up to MAX_TURN degrees and often seen at an angle
-(perspective up to MAX_TILT); labels.json has the tiles, the hand's true outline and its bounding box.
+(perspective up to MAX_TILT, for TILT_SHARE of them; SEED picks another set); labels.json has the tiles, the hand's true outline and its bounding box.
 """
 import json, sys
 import numpy as np
@@ -26,7 +26,7 @@ def hand_photo(rng, n=14):
     # Camera: a turn of up to MAX_TURN degrees and, sometimes, a tilt (perspective): the canvas corners
     # move, and the photo is the canvas seen through the homography that moves them.
     ang = np.radians(rng.uniform(-MAX_TURN, MAX_TURN))
-    tilt = rng.uniform(0, MAX_TILT) if rng.random() < 0.6 else 0.0
+    tilt = rng.uniform(MIN_TILT, MAX_TILT) if rng.random() < TILT_SHARE else 0.0
     side = rng.uniform(-0.5, 0.5) * tilt
     src = np.array([(0, 0), (W, 0), (W, H), (0, H)], float)
     # Far edge narrower (camera tilted towards the table), with some sideways skew.
@@ -47,6 +47,8 @@ def hand_photo(rng, n=14):
 
 MAX_TURN = float(__import__("os").environ.get("MAX_TURN", 15))
 MAX_TILT = float(__import__("os").environ.get("MAX_TILT", 0.18))
+MIN_TILT = float(__import__("os").environ.get("MIN_TILT", 0))
+TILT_SHARE = float(__import__("os").environ.get("TILT_SHARE", 0.6))  # share of hands seen at an angle
 
 
 def homography(src, dst):
@@ -65,7 +67,7 @@ def apply(Hm, x, y):
 
 if __name__ == "__main__":
     out, count = sys.argv[1], int(sys.argv[2])
-    rng = np.random.default_rng(1234)
+    rng = np.random.default_rng(int(__import__("os").environ.get("SEED", 1234)))
     labels = {}
     for i in range(count):
         img, codes, box, quad = hand_photo(rng)

@@ -1,13 +1,13 @@
-// End to end on a few sample photos (synthetic, from scripts/tile-model/hands.py): decode the JPEG,
-// find the hand, split it and read it with the model the app ships. Guards the whole chain against
-// regressions; it says nothing about real photos.
+// End to end on a few sample images: three synthetic photos (scripts/tile-model/hands.py) and a
+// phone screenshot of the app. Decode, find the hand, split it and read it with the model the app
+// ships. Guards the whole chain against regressions; it says nothing about real photos.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { decodeModel, type ModelManifest } from "../classifier";
-import { recognize } from "../recognize";
-import { findHand } from "../split";
+import { locate } from "../recognize";
+import { handCandidates } from "../split";
 
 const FIXTURES = join(__dirname, "fixtures");
 const CODES = ["m", "p", "s", "z"];
@@ -25,7 +25,7 @@ describe("photo end to end", () => {
     const { data, info } = await sharp(join(FIXTURES, file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const img = { data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), width: info.width, height: info.height };
     const want = labels[file].codes.map(norm);
-    const got = recognize(model, img, findHand(img), want.length).map((g) => code(g.tile));
+    const got = locate(model, img, handCandidates(img), want.length).guesses.map((g) => code(g.tile));
     const right = got.filter((c, i) => c === want[i]).length;
     // Tolerates a tile of drift (float differences between machines), not a broken step.
     expect(right, `want ${want.join(" ")}\ngot  ${got.join(" ")}`).toBeGreaterThanOrEqual(want.length - 1);

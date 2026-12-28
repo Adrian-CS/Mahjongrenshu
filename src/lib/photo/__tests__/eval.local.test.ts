@@ -5,8 +5,8 @@
 import { readFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { decodeModel, type ModelManifest } from "../classifier";
-import { isDoubtful, recognize, type Guess } from "../recognize";
-import { findHand, type Quad } from "../split";
+import { isDoubtful, locate, recognize, type Guess } from "../recognize";
+import { handCandidates, type Quad } from "../split";
 
 const dir = process.env.PHOTO_EVAL;
 const MODEL = process.env.PHOTO_MODEL ?? "public/models/tile-model";
@@ -36,8 +36,9 @@ describe.skipIf(!dir)("photo eval", () => {
       const want = l.codes.map(norm);
       const [bx, by, bw, bh] = l.box; // older sets have no outline
       const tq = (l.quad ?? [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]]).map(([x, y]) => ({ x, y })) as Quad;
-      const auto = findHand(img);
-      const a = recognize(model, img, tq, want.length), b = recognize(model, img, auto, want.length);
+      const located = locate(model, img, handCandidates(img), want.length);
+      const auto = located.quad;
+      const a = recognize(model, img, tq, want.length), b = located.guesses;
       const ha = want.filter((c, i) => code(a[i].tile) === c).length, hb = want.filter((c, i) => code(b[i].tile) === c).length;
       b.forEach((g, i) => records.push({ g, right: code(g.tile) === want[i] }));
       tot.trueQ += ha; tot.autoQ += hb; tot.tiles += want.length; tot.n++;
@@ -53,8 +54,7 @@ describe.skipIf(!dir)("photo eval", () => {
       console.log(`FLAG ${name}: catches ${pct(wrong.filter((r) => f(r.g)).length, wrong.length)} of ${wrong.length} wrong tiles · flags ${pct(right.filter((r) => f(r.g)).length, right.length)} of right ones`);
     report("isDoubtful", isDoubtful);
     report("confidence<0.6 (old)", (g) => g.confidence < 0.6);
-    for (const gap of [0.5, 1, 2, 4]) for (const c of [0.6, 0.9, 0.97]) report(`rival<${gap}|reassigned|conf<${c}`, (g) => g.rivalGap < gap || g.reassigned || g.confidence < c);
-    report("unstable only", (g) => g.unstable);
+    for (const c of [0.5, 0.7, 0.8, 0.9, 0.95, 0.97]) report(`reassigned|conf<${c}`, (g) => g.reassigned || g.confidence < c);
     report("reassigned only", (g) => g.reassigned);
   }, 1200000);
 });
