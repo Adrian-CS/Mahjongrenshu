@@ -551,6 +551,44 @@ function unwarp(img: Rgb, q: Quad): Rgb {
   return { data: out, width: w, height: h };
 }
 
+/**
+ * How well an outline fits the row, from texture (edge density, 0–1): inside it, and in bands just
+ * outside it above, below, left and right. A good outline has textured tiles inside and plain table
+ * around; a strip through the middle of the tiles has tile texture above and below it; a loose one
+ * takes in plain table.
+ */
+export function outlineFit(img: Rgb, q: Quad): { inside: number; above: number; below: number; left: number; right: number } {
+  const { width: W, height: H, data } = img;
+  const lum = (x: number, y: number) => {
+    const i = (Math.min(H - 1, Math.max(0, Math.round(y))) * W + Math.min(W - 1, Math.max(0, Math.round(x)))) * 4;
+    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  };
+  const edge = (u: number, v: number) => {
+    const p = quadPoint(q, u, v);
+    if (p.x < 1 || p.y < 1 || p.x > W - 2 || p.y > H - 2) return 0;
+    return Math.abs(lum(p.x + 1, p.y) - lum(p.x - 1, p.y)) + Math.abs(lum(p.x, p.y + 1) - lum(p.x, p.y - 1)) > 40 ? 1 : 0;
+  };
+  const h = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2, w = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2;
+  const tileU = (0.75 * h) / Math.max(1, w); // one tile width, in u
+  const area = (u0: number, u1: number, v0: number, v1: number) => {
+    let n = 0, hit = 0;
+    for (let i = 0; i < 24; i++)
+      for (let j = 0; j < 8; j++) {
+        hit += edge(u0 + ((u1 - u0) * (i + 0.5)) / 24, v0 + ((v1 - v0) * (j + 0.5)) / 8);
+        n++;
+      }
+    return hit / n;
+  };
+  const a = (u0: number, u1: number, v0: number, v1: number) => (area(u0, u1, v0, v1) + area(u0 + (u1 - u0) / 48, u1, v0 + (v1 - v0) / 16, v1)) / 2;
+  return {
+    inside: a(0, 1, 0.1, 0.9),
+    above: a(0, 1, -0.4, -0.15),
+    below: a(0, 1, 1.15, 1.4),
+    left: a(-tileU * 1.2, -tileU * 0.3, 0.1, 0.9),
+    right: a(1 + tileU * 0.3, 1 + tileU * 1.2, 0.1, 0.9),
+  };
+}
+
 /** The axis-aligned box as an outline (tests, callers without a tilt). */
 export function boxQuad(b: Box): Quad {
   return [

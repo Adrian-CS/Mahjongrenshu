@@ -1,7 +1,9 @@
 """Synthetic photos of whole hands (for an end-to-end test of finding, splitting and classifying).
 
 Each hand is one set (same tile style), turned up to MAX_TURN degrees and often seen at an angle
-(perspective up to MAX_TILT, for TILT_SHARE of them; SEED picks another set); labels.json has the tiles, the hand's true outline and its bounding box.
+(perspective up to MAX_TILT, for TILT_SHARE of them; SEED picks another set). OBJECTS=1 puts
+objects on the table, HUE=1 draws the tiles in turned hues (a set the model has not seen), RED=1
+makes many fives red. labels.json has the tiles, the hand's true outline and its bounding box.
 """
 import json, sys
 import numpy as np
@@ -10,9 +12,13 @@ from synth import CLASSES, background, make_style, photograph, pick, tile_image
 
 def hand_photo(rng, n=14):
     codes = [pick(rng, CLASSES) for _ in range(n)]
+    if RED:  # many red fives
+        codes = [f"0{c[1]}" if c[1] in "mps" and rng.random() < 0.4 else c for c in codes]
     tw = int(rng.integers(55, 90)); th = int(tw * 4 / 3)
     style = make_style(rng)
     tiles = [tile_image(c, rng, tw, th, style) for c in codes]
+    if HUE:  # a drawing the model has not seen: hues turned, strokes thickened
+        tiles = [unseen(t, rng) for t in tiles]
     draw_gap = int(tw * rng.uniform(0.2, 0.6)) if rng.random() < 0.5 else 0
     gap = int(rng.integers(0, 3))
     row_w = n * tw + (n - 1) * gap + draw_gap
@@ -23,6 +29,8 @@ def hand_photo(rng, n=14):
         if i == n - 1: x += draw_gap
         canvas.alpha_composite(t, (x, y)); x += tw + gap
     row = [(x0, y), (x - gap, y), (x - gap, y + th), (x0, y + th)]  # tl, tr, br, bl on the flat table
+    if OBJECTS:
+        clutter(canvas, rng, row)
     # Camera: a turn of up to MAX_TURN degrees and, sometimes, a tilt (perspective): the canvas corners
     # move, and the photo is the canvas seen through the homography that moves them.
     ang = np.radians(rng.uniform(-MAX_TURN, MAX_TURN))
@@ -49,6 +57,49 @@ MAX_TURN = float(__import__("os").environ.get("MAX_TURN", 15))
 MAX_TILT = float(__import__("os").environ.get("MAX_TILT", 0.18))
 MIN_TILT = float(__import__("os").environ.get("MIN_TILT", 0))
 TILT_SHARE = float(__import__("os").environ.get("TILT_SHARE", 0.6))  # share of hands seen at an angle
+
+
+RED = bool(int(__import__("os").environ.get("RED", 0)))
+HUE = bool(int(__import__("os").environ.get("HUE", 0)))
+OBJECTS = bool(int(__import__("os").environ.get("OBJECTS", 0)))
+
+
+def unseen(tile, rng):
+    """Turns the hue of the coloured art and thickens strokes: a set drawn differently."""
+    from PIL import ImageFilter
+    rgb, a = tile.convert("RGB"), tile.getchannel("A")
+    hsv = np.asarray(rgb.convert("HSV")).copy()
+    hsv[..., 0] = (hsv[..., 0].astype(int) + int(rng.integers(60, 196))) % 256
+    rgb = Image.fromarray(hsv, "HSV").convert("RGB").filter(ImageFilter.MinFilter(3))
+    return Image.merge("RGBA", (*rgb.split(), a))
+
+
+def clutter(canvas, rng, row):
+    """Objects on the table around the hand: papers, a phone, a box with printed lines."""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(canvas)
+    W, H = canvas.size
+    (x0, y0), _, (x1, y1), _ = row
+    th = y1 - y0
+    for _ in range(int(rng.integers(2, 6))):
+        w, h = int(rng.uniform(0.6, 3) * th), int(rng.uniform(0.6, 2.5) * th)
+        for _try in range(20):  # not over the hand, but may be close
+            x, y = int(rng.uniform(-0.2, 1) * W), int(rng.uniform(-0.2, 1) * H)
+            if x + w < x0 - 5 or x > x1 + 5 or y + h < y0 - 5 or y > y1 + 5:
+                break
+        else:
+            continue
+        kind = rng.random()
+        if kind < 0.4:  # paper or card, light
+            c = tuple(int(v) for v in rng.integers(215, 255, 3))
+            d.rectangle((x, y, x + w, y + h), fill=c)
+            for k in range(int(rng.integers(0, 8))):  # printed lines
+                ly = y + 8 + k * max(6, h // 10)
+                d.line((x + 6, ly, x + int(w * rng.uniform(0.4, 0.95)), ly), fill=(60, 60, 60), width=2)
+        elif kind < 0.7:  # phone or dark object
+            d.rounded_rectangle((x, y, x + w, y + h), radius=int(th * 0.15), fill=tuple(int(v) for v in rng.integers(10, 60, 3)))
+        else:  # coloured box
+            d.rectangle((x, y, x + w, y + h), fill=tuple(int(v) for v in rng.integers(40, 230, 3)), outline=(20, 20, 20), width=2)
 
 
 def homography(src, dst):

@@ -41,7 +41,9 @@ mkdir /tmp/hands && /tmp/venv/bin/python hands.py /tmp/hands 60 && /tmp/venv/bin
 cd ../.. && PHOTO_EVAL=/tmp/hands node_modules/.bin/vitest run src/lib/photo/__tests__/eval.local.test.ts --silent=false
 ```
 
-`MAX_TURN`, `MIN_TILT`, `MAX_TILT`, `TILT_SHARE` and `SEED` (environment) choose the set. Last runs,
+`MAX_TURN`, `MIN_TILT`, `MAX_TILT`, `TILT_SHARE`, `SEED`, `OBJECTS` (things on the table), `HUE`
+(tiles in turned hues with thicker strokes, a drawing the model has not seen) and `RED` (many red
+fives) choose the set. Last runs,
 automatic outline (the outline the app proposes, no corner moved):
 
 | set | tiles right | hands perfect | doubtful flag: wrong tiles caught · right tiles flagged |
@@ -49,6 +51,9 @@ automatic outline (the outline the app proposes, no corner moved):
 | no turn, no perspective (`MAX_TURN=0 MAX_TILT=0`, 40) | 94.5 % | 33/40 | 65 % · 9 % |
 | strong perspective (`MAX_TURN=0 MIN_TILT=0.12 MAX_TILT=0.25 TILT_SHARE=1`, 40) | 93.2 % | 30/40 | 40 % · 13 % |
 | turn up to 15°, 60 % with perspective (defaults, 60) | 92.6 % | 51/60 | 45 % · 11 % |
+| objects on the table (`OBJECTS=1`, 60) | 95.4 % | 50/60 | 56 % · 11 % |
+| many red fives, at an angle (`RED=1 MAX_TURN=5 MIN_TILT=0.08 MAX_TILT=0.22 TILT_SHARE=1`, 60) | 94.6 % | 47/60 | 73 % · 13 % |
+| unseen drawing, at an angle (`HUE=1`, same camera, 60) | 43.6 % | 1/60 | 51 % · 23 % |
 | screenshots of this app's practice screen, desktop and phone (16) | 96.4 % | 8/16 | 0 % · 7 % |
 | screenshots of this app's Analizar screen, 1280×800 (42) | 91.3 % | 16/42 | 43 % · 8 % |
 
@@ -59,7 +64,15 @@ discard and raises the best ones, a look the model has not seen: even with the t
 97.6 % there. The outline candidates are also checked for plausible tiles: a row must be 4–15 tile
 heights long, made of tile-shaped pieces (shadows and tile edges make long flat strips), light tile
 faces are tried before dark ones (the art on light tiles lines up as small dark pieces), and a cut
-whose tiles are not about 3:4 rules its outline out.
+whose tiles are not about 3:4 rules its outline out, as does tile texture right above or below an
+outline (a strip across the tiles).
+
+How much the choice of outline costs: picking the best candidate every time (an oracle) would read
+89.0 % over the eight sets above against 87.6 % now; with the unseen drawing 47.4 % against 43.6 %,
+and 51.5 % with the true outline. Mixing a geometric fit (texture inside against around the outline)
+into the classifier's confidence did not help on any of these sets (`cands.local.test.ts` dumps
+the candidates' features to try such rules). The unseen drawing is the weak point: the classifier
+reads it badly whatever the outline, and its confidence is then a poor guide to the outline too.
 
 **These figures are for synthetic photos drawn from the same styles the model trained on.** No real
 photo has been measured yet. Physical sets come in many more drawings than these, so expect real
