@@ -275,8 +275,8 @@ type Located = { quad: Quad; guesses: Guess[] };
 
 /**
  * Recognition in a worker (the page stays responsive), kept alive between readings so the model loads
- * once; on the main thread where workers fail. Replies are matched to requests by id. Gives up after
- * TIMEOUT_MS.
+ * once (a new request while one runs restarts it); on the main thread where workers fail. Replies are
+ * matched to requests by id. Gives up after TIMEOUT_MS.
  */
 function recognizeOffThread(req: RecognizeRequest): Promise<Located> {
   const inline = async () => {
@@ -284,6 +284,14 @@ function recognizeOffThread(req: RecognizeRequest): Promise<Located> {
     return locate(await loadTileModel(), img, req.quads ?? handCandidates(img), req.n);
   };
   if (typeof Worker === "undefined") return inline();
+  // A reading still running is for an outline, count or photo that has changed (each change starts a
+  // new request): stop it rather than wait for it. Its caller drops the outcome anyway.
+  if (sharedWorker && pending.size) {
+    sharedWorker.terminate();
+    sharedWorker = null;
+    for (const p of pending.values()) p.reject(new Error("superseded"));
+    pending.clear();
+  }
   let worker: Worker;
   try {
     worker = sharedWorker ??= startWorker();

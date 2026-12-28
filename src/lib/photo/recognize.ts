@@ -86,12 +86,18 @@ export function locate(model: TileModel, img: Rgb, quads: Quad[], n: number): { 
   let best: { quad: Quad; guesses: Guess[]; score: number } | null = null;
   for (const quad of quads) {
     const r = read(model, img, quad, n);
-    if (!best || r.score > best.score) best = { quad, ...r };
+    // Tiles are about 3:4 (taller with their side showing): a cut into flat strips or tall slivers
+    // means the outline is not the hand, however confidently it reads. Kept only if nothing else.
+    const score = r.aspect >= MIN_ASPECT && r.aspect <= MAX_ASPECT ? r.score : r.score - 1e6;
+    if (!best || score > best.score) best = { quad, guesses: r.guesses, score };
   }
   return { quad: best!.quad, guesses: best!.guesses };
 }
 
-function read(model: TileModel, img: Rgb, q: Quad, n: number): { guesses: Guess[]; score: number } {
+/** Height over width of the tiles a cut makes, for a plausible outline. */
+const MIN_ASPECT = 0.9, MAX_ASPECT = 2.2;
+
+function read(model: TileModel, img: Rgb, q: Quad, n: number): { guesses: Guess[]; score: number; aspect: number } {
   const { img: upright, candidates } = rectify(img, q, n);
   const cache = new Map<string, Float32Array>();
   const probsOf = (tiles: Box[]) =>
@@ -124,5 +130,7 @@ function read(model: TileModel, img: Rgb, q: Quad, n: number): { guesses: Guess[
     for (let t = 0; t < TILE_KINDS; t++) mix[t] /= total;
     return mix;
   });
-  return { guesses: assign(best.probs, best.tiles, mixed), score: best.score };
+  const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+  const aspect = median(best.tiles.map((t) => t.h)) / Math.max(1, median(best.tiles.map((t) => t.w)));
+  return { guesses: assign(best.probs, best.tiles, mixed), score: best.score, aspect };
 }

@@ -108,7 +108,8 @@ export function findHand(img: Rgb): Quad {
  * Likely outlines of the hand, the likeliest first (the classifier picks among them: see
  * `locate` in recognize.ts). The whole photo's dominant angle is found first (tile tops and bottoms
  * are long aligned edges) and the photo turned upright. There, the row of tile faces gives a
- * four-sided outline (perspective included), as found and lengthened over tile texture at its ends;
+ * four-sided outline (perspective included): as fitted, widened to take in raised tiles, and
+ * lengthened over tile texture at its ends;
  * the band of rows with most texture, turned by its own angle, is the fallback for photos where tile
  * faces do not stand out from the table.
  */
@@ -134,7 +135,7 @@ export function handCandidates(img: Rgb): Quad[] {
     return { x: rx + bcx, y: ry + bcy };
   }) as Quad;
   const row = bestTileRow(turned, box);
-  const out = row ? [row, extendRow(turned, row), band] : [band];
+  const out = row ? [row.envelope, row.quad, extendRow(turned, row.envelope), band] : [band];
   // Drop near duplicates.
   const same = (p: Quad, q: Quad) => p.every((c, i) => dist(c, q[i]) < 3);
   return out.filter((q, i) => !out.slice(0, i).some((p) => same(p, q))).map(back);
@@ -177,15 +178,16 @@ interface Blob {
  * four lines, so a row seen at an angle gets a four-sided outline. Null when no such row stands
  * out (a white table, say): then the texture band is used instead.
  */
-function bestTileRow(img: Rgb, box: Box): Quad | null {
-  // Light tiles or dark ones (the black sets); only a row inside the textured band counts, and the
-  // longer one wins.
-  const rows = [findTileRow(img, false), findTileRow(img, true)].filter((r): r is TileRow => {
-    if (!r) return false;
+function bestTileRow(img: Rgb, box: Box): TileRow | null {
+  // Light tiles first; dark ones (the black sets) only when no light row shows: on light tiles the
+  // dark art lines up as a row of small pieces, and a dark felt board is one big dark region.
+  // Only a row inside the textured band counts.
+  const inBand = (r: TileRow | null) => {
+    if (!r) return null;
     const mid = (r.quad[0].y + r.quad[3].y + r.quad[1].y + r.quad[2].y) / 4;
-    return mid > box.y && mid < box.y + box.h;
-  });
-  return rows.sort((a, b) => b.score - a.score)[0]?.quad ?? null;
+    return mid > box.y && mid < box.y + box.h ? r : null;
+  };
+  return inBand(findTileRow(img, false)) ?? inBand(findTileRow(img, true));
 }
 
 /**
@@ -228,8 +230,11 @@ function extendRow(img: Rgb, q: Quad): Quad {
   return [along(q[0], q[1], dl), along(q[0], q[1], q[1].x - q[0].x + dr), along(q[3], q[2], q[2].x - q[3].x + dr), along(q[3], q[2], dl)] as Quad;
 }
 
+const MAX_ROW = 15;
+
 interface TileRow {
   quad: Quad;
+  envelope: Quad;
   score: number;
 }
 
@@ -276,7 +281,7 @@ function findTileRow(img: Rgb, dark: boolean): TileRow | null {
   // Tile-like: not tiny, at least about one tile wide, mostly filled, not the whole picture.
   const cand = blobs.filter((b) => {
     const h = hOf(b), w = wOf(b);
-    return h >= 8 && h < H * 0.6 && w >= h * 0.45 && b.area >= 0.45 * w * h;
+    return h >= 8 && h < H * 0.6 && w >= h * 0.45 && w <= h * MAX_ROW && b.area >= 0.45 * w * h;
   });
   // Rows: blobs of similar height whose middles line up. Score: row length in tile heights.
   let best: { blobs: Blob[]; score: number } | null = null;
@@ -284,8 +289,14 @@ function findTileRow(img: Rgb, dark: boolean): TileRow | null {
     const h = hOf(seed), mid = (seed.y0 + seed.y1) / 2;
     const row = cand.filter((b) => Math.abs(hOf(b) - h) < h * 0.25 && Math.abs((b.y0 + b.y1) / 2 - mid) < h * 0.3);
     const score = row.reduce((acc, b) => acc + wOf(b), 0) / h;
+    // Separate pieces must each be about one tile (3:4); wide flat pieces are shadows or tile edges.
+    const ratios = row.map((b) => wOf(b) / hOf(b)).sort((a, b) => a - b);
+    if (row.length >= 3 && ratios[Math.floor(ratios.length / 2)] > 1.3) continue;
+    if (score > MAX_ROW) continue;
     if (!best || score > best.score) best = { blobs: row, score };
   }
+  // A hand is 4 to ~15 tile heights long (14 tiles at about 3:4, the drawn one apart): longer thin
+  // strips are shadows or edges.
   if (!best || best.score < 4) return null;
   const row = best.blobs.sort((a, b) => a.x0 - b.x0);
   // Edge samples: per column the top and bottom of the row, per line its left and right end.
@@ -322,7 +333,13 @@ function findTileRow(img: Rgb, dark: boolean): TileRow | null {
   // A sane outline only: wider than tall, corners in order.
   const w = dist(q[0], q[1]), h = dist(q[0], q[3]);
   if (!(w > h * 2) || q[1].x <= q[0].x || q[2].x <= q[3].x || q[3].y <= q[0].y || q[2].y <= q[1].y) return null;
-  return { quad: q, score: best.score };
+  // The fit leaves out outliers, such as a tile raised above the others (a highlighted one): the
+  // same lines moved out until every tile of the row is inside, keeping their slope.
+  const up = Math.max(0, ...tops.map(([x, y]) => top[0] * x + top[1] - y));
+  const down = Math.max(0, ...bottoms.map(([x, y]) => y - (bottom[0] * x + bottom[1])));
+  const topOut: [number, number] = [top[0], top[1] - up], bottomOut: [number, number] = [bottom[0], bottom[1] + down];
+  const envelope = [meet(topOut, left), meet(topOut, right), meet(bottomOut, right), meet(bottomOut, left)] as Quad;
+  return { quad: q, envelope, score: best.score };
 }
 
 /**

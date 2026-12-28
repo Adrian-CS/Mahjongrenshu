@@ -46,13 +46,20 @@ automatic outline (the outline the app proposes, no corner moved):
 
 | set | tiles right | hands perfect | doubtful flag: wrong tiles caught · right tiles flagged |
 |---|---|---|---|
-| no turn, no perspective (`MAX_TURN=0 MAX_TILT=0`, 40) | 95.2 % | 34/40 | 59 % · 10 % |
-| strong perspective (`MAX_TURN=0 MIN_TILT=0.12 MAX_TILT=0.25 TILT_SHARE=1`, 40) | 91.3 % | 30/40 | 49 % · 14 % |
-| turn up to 15°, 60 % with perspective (defaults, 60) | 92.0 % | 50/60 | 54 % · 11 % |
-| screenshots of this app, desktop and phone (16; scratch script, not in the repo) | 100 % | 16/16 | – · 4 % |
+| no turn, no perspective (`MAX_TURN=0 MAX_TILT=0`, 40) | 94.5 % | 33/40 | 65 % · 9 % |
+| strong perspective (`MAX_TURN=0 MIN_TILT=0.12 MAX_TILT=0.25 TILT_SHARE=1`, 40) | 93.2 % | 30/40 | 40 % · 13 % |
+| turn up to 15°, 60 % with perspective (defaults, 60) | 92.6 % | 51/60 | 45 % · 11 % |
+| screenshots of this app's practice screen, desktop and phone (16) | 96.4 % | 8/16 | 0 % · 7 % |
+| screenshots of this app's Analizar screen, 1280×800 (42) | 91.3 % | 16/42 | 43 % · 8 % |
 
-On the screenshots the earlier automatic outline (texture band only) read 32 %: the board's frame
-and the text around it are textured too.
+The screenshot sets come from scratch scripts (not in the repo) that load hands in the built app.
+On the practice screenshots the first automatic outline (texture band only) read 32 %: the board's
+frame and the text around it are textured too. Analizar dims the tiles that are not the best
+discard and raises the best ones, a look the model has not seen: even with the true outline it reads
+97.6 % there. The outline candidates are also checked for plausible tiles: a row must be 4–15 tile
+heights long, made of tile-shaped pieces (shadows and tile edges make long flat strips), light tile
+faces are tried before dark ones (the art on light tiles lines up as small dark pieces), and a cut
+whose tiles are not about 3:4 rules its outline out.
 
 **These figures are for synthetic photos drawn from the same styles the model trained on.** No real
 photo has been measured yet. Physical sets come in many more drawings than these, so expect real
